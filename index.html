@@ -272,6 +272,15 @@ label.f .hint{font-weight:500;color:var(--muted);font-size:12.5px}
 .rate button{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:900;cursor:pointer;font-family:var(--font-display);transition:all .15s var(--ease)}
 .rate button:hover{border-color:var(--teal)}
 .rate button[aria-pressed="true"]{background:var(--teal);color:#fff;border-color:var(--teal);transform:scale(1.06)}
+.ncbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn.ncbtn[aria-pressed="true"]{background:var(--ink-2);color:var(--surface);border-color:var(--ink-2)}
+.crit.off .critrow{opacity:.45}
+.crit.off .rate button{pointer-events:none}
+.revrow{display:flex;gap:8px;align-items:center}
+.revrow input{flex:1;min-width:0}
+.revrow .btn[aria-pressed="true"]{background:var(--gold);color:#fff;border-color:var(--gold)}
+.prow .who{display:grid;min-width:0;gap:1px}
+.prow .who small{font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bigscore{font-family:var(--font-display);font-weight:900;font-size:40px;line-height:1;color:var(--teal-ink)}
 
 /* modal */
@@ -600,7 +609,9 @@ function computeBoard(staff,leads,audits,settings){
   for(const b of rows){
     b.rate=b.n?b.c/b.n:0;
     b.adjRate=b.rate*Math.min(1,b.n/minLeads);
-    b.audit=b.auditList.length?b.auditList.reduce((s,a)=>s+(+a.pct||0),0)/b.auditList.length:null;
+    const scored=b.auditList.filter(a=>!a.noContacts);
+    b.audit=scored.length?scored.reduce((s,a)=>s+(+a.pct||0),0)/scored.length:null;
+    b.noContacts=!scored.length&&b.auditList.length>0;
   }
   const maxC=Math.max(0,...rows.map(b=>b.c)), maxN=Math.max(0,...rows.map(b=>b.n)), maxAdj=Math.max(0,...rows.map(b=>b.adjRate));
   for(const b of rows){
@@ -614,7 +625,7 @@ function computeBoard(staff,leads,audits,settings){
     let ws=0,sum=0; for(const [k,v] of parts){const w=+W[k]||0; ws+=w; sum+=w*v}
     b.parts=Object.fromEntries(parts);
     b.score=ws?sum/ws:null;
-    b.provisional=b.audit==null;
+    b.provisional=b.audit==null&&!b.noContacts;
     b.grade=gradeOf(b.score);
   }
   rows.sort((a,b)=>(b.score??-1)-(a.score??-1)||b.c-a.c||b.n-a.n);
@@ -626,9 +637,16 @@ function auditSortMode(){try{return localStorage.getItem('milife-audit-sort')||'
 /* 'picked' keeps the pick order. 'high'/'low' put reviewed people first, sorted by score; people waiting for review follow in pick order. */
 function sortByScore(ids,auditBy,mode){
   if(mode!=='high'&&mode!=='low')return ids;
-  const dir=mode==='high'?-1:1, done=ids.filter(id=>auditBy[id]), wait=ids.filter(id=>!auditBy[id]);
-  return done.sort((a,b)=>dir*(auditBy[a].pct-auditBy[b].pct)).concat(wait);
+  const dir=mode==='high'?-1:1, done=ids.filter(id=>auditBy[id]&&!auditBy[id].noContacts), nc=ids.filter(id=>auditBy[id]&&auditBy[id].noContacts), wait=ids.filter(id=>!auditBy[id]);
+  return done.sort((a,b)=>dir*(auditBy[a].pct-auditBy[b].pct)).concat(nc,wait);
 }
+/* Score chip for one review: grey "No contacts" when no leads were allotted. */
+function auditChip(a){return a.noContacts?'<span class="chip mute" title="No contacts allotted, not scored">No contacts</span>':`<span class="chip ${a.pct>=70?'good':a.pct>=50?'warn':'bad'}">${Math.round(a.pct)}</span>`}
+function auditViewMode(){try{const v=localStorage.getItem('milife-audit-view');return v==='inactive'||v==='all'?v:'active'}catch(e){return 'active'}}
+function reviewersOf(){return (S.settings.reviewers&&S.settings.reviewers.length)?S.settings.reviewers:['Gokul Sir']}
+function revRow(n,i){return `<div class="revrow"><input type="text" data-rev="${i}" value="${esc(n)}" placeholder="Reviewer's name" aria-label="Reviewer ${i+1}"><button type="button" class="btn sm" data-act="revDefault" data-i="${i}" aria-pressed="${i===0}" title="Pre-selected in the review form">★ ${i===0?'Default':'Make default'}</button><button type="button" class="btn sm" data-act="delRev" data-i="${i}" title="Remove" aria-label="Remove reviewer">✕</button></div>`}
+function readReviewers(){const seen=new Set(),out=[];document.querySelectorAll('[data-rev]').forEach(i=>{const v=i.value.trim();if(v&&!seen.has(v.toLowerCase())){seen.add(v.toLowerCase());out.push(v)}});return out}
+function readRevRows(){return [...document.querySelectorAll('[data-rev]')].map(i=>i.value)}
 function pickCount(remaining,cycle){const left=Math.max(1,4-cycle);return Math.min(remaining,Math.ceil(remaining/left))}
 function shuffle(arr){const a=arr.slice();for(let i=a.length-1;i>0;i--){const r=new Uint32Array(1);crypto.getRandomValues(r);const j=r[0]%(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
 
@@ -1006,7 +1024,7 @@ function boardTable(board){
     <td><div class="who-cell">${avatar(b.p)}<div><button class="namebtn" data-act="person" data-id="${b.p.id}">${esc(b.p.name)}</button><small>${esc(b.p.role)} · ${esc(b.p.branch)}${b.p.active===false?' · inactive':''}</small></div></div></td>
     <td>${langChips(b.p)}</td>
     <td class="r num">${b.n}</td><td class="r num"><b>${b.c}</b></td><td class="r num">${b.n?fmtPct(b.rate*100,1):'–'}</td>
-    <td class="r num">${b.audit!=null?Math.round(b.audit):'<span class="note">Pending</span>'}</td>
+    <td class="r num">${b.audit!=null?Math.round(b.audit):b.noContacts?'<span class="note">No contacts</span>':'<span class="note">Pending</span>'}</td>
     <td class="r"><div class="scorebar"><b class="num">${b.score!=null?Math.round(b.score):'–'}</b>${stackBar([[b.score>=85?'var(--gold)':'var(--teal)',b.score||0]],100)}</div></td>
     <td><span class="chip ${b.grade.c}">${b.grade.t}</span>${b.provisional&&b.score!=null?' <span class="chip mute" title="WhatsApp review not done yet this month">Provisional</span>':''}</td></tr>`).join('')}
   </tbody></table></div>`;
@@ -1464,32 +1482,46 @@ function vAudits(){
   const picked=new Set([...S.cycles.c1,...S.cycles.c2,...S.cycles.c3]);
   const remaining=active.filter(p=>!picked.has(p.id));
   const auditBy={}; for(const a of S.audits)auditBy[a.staffId]=a;
-  const cur=currentCycle(S.month), done=S.audits.length, sortMode=auditSortMode();
+  const cur=currentCycle(S.month), sortMode=auditSortMode(), view=auditViewMode();
+  const inView=p=>!!p&&(view==='all'||(view==='active'?p.active!==false:p.active===false));
+  const vPicked=[...picked].filter(id=>inView(staffById(id)));
+  const done=view==='all'?S.audits.length:S.audits.filter(a=>inView(staffById(a.staffId))).length;
+  const waiting=view==='all'?pendingAudits():vPicked.filter(id=>!auditBy[id]).length;
+  const inactive=S.staff.filter(p=>p.active===false);
+  const teamN=view==='inactive'?inactive.length:active.length;
+  const notPicked=view==='inactive'?inactive.filter(p=>!picked.has(p.id)).length:remaining.length;
   const cards=[1,2,3].map(c=>{
-    const ids=sortByScore((S.cycles['c'+c]||[]).filter(id=>staffById(id)),auditBy,sortMode); const reviewed=ids.filter(id=>auditBy[id]).length;
+    const raw=(S.cycles['c'+c]||[]).filter(id=>staffById(id)), rawReviewed=raw.filter(id=>auditBy[id]).length;
+    const ids=sortByScore(raw.filter(id=>inView(staffById(id))),auditBy,sortMode); const reviewed=ids.filter(id=>auditBy[id]).length;
     const prevPicked=c===1||(S.cycles['c'+(c-1)]||[]).length>0;
     const n=pickCount(remaining.length,c);
     return `<div class="card cycle ${cur===c?'now':''}">
       <div class="meta"><div><h2>Cycle ${c}</h2><span class="when">${cycleRange(S.month,c)}</span></div>
-        ${ids.length?`<div class="ring" style="--p:${pct(reviewed,ids.length)}"><b class="num">${reviewed}/${ids.length}</b></div>`:(cur>c?'<span class="chip bad">Missed</span>':'<span class="chip mute">Not picked</span>')}</div>
-      ${ids.length?`<div class="plist">${ids.map(id=>{const p=staffById(id);const a=auditBy[id];return `<div class="prow"><span class="pn">${avatar(p)}<span>${esc(p.name)}</span></span><span class="pa">${a?`<span class="chip ${a.pct>=70?'good':a.pct>=50?'warn':'bad'}">${Math.round(a.pct)}</span><button class="btn sm" data-act="audit" data-id="${id}" data-c="${c}">Edit</button>`:`<button class="btn sm" data-act="swap" data-id="${id}" data-c="${c}" title="Swap for someone not yet picked (on leave etc.)">Swap</button><button class="btn sm primary" data-act="audit" data-id="${id}" data-c="${c}">Review</button>`}</span></div>`}).join('')}</div>
-        ${reviewed===0?`<button class="btn sm" data-act="repick" data-c="${c}" style="justify-self:start">${IC.shuffle}Clear and pick again</button>`:''}`
+        ${ids.length?`<div class="ring" style="--p:${pct(reviewed,ids.length)}"><b class="num">${reviewed}/${ids.length}</b></div>`:raw.length?'':(cur>c?'<span class="chip bad">Missed</span>':'<span class="chip mute">Not picked</span>')}</div>
+      ${ids.length?`<div class="plist">${ids.map(id=>{const p=staffById(id);const a=auditBy[id];return `<div class="prow"><span class="pn">${avatar(p)}<span class="who"><span>${esc(p.name)}${p.active===false?' <span class="chip mute">Inactive</span>':''}</span>${a&&(a.evaluator||a.date)?`<small>by ${esc(a.evaluator||'—')}${a.date?' · '+fmtDate(a.date):''}</small>`:''}</span></span><span class="pa">${a?`${auditChip(a)}<button class="btn sm" data-act="audit" data-id="${id}" data-c="${c}">Edit</button>`:`<button class="btn sm" data-act="swap" data-id="${id}" data-c="${c}" title="Swap for someone not yet picked (on leave etc.)">Swap</button><button class="btn sm primary" data-act="audit" data-id="${id}" data-c="${c}">Review</button>`}</span></div>`}).join('')}</div>
+        ${rawReviewed===0&&view!=='inactive'?`<button class="btn sm" data-act="repick" data-c="${c}" style="justify-self:start">${IC.shuffle}Clear and pick again</button>`:''}`
+      :raw.length?`<p class="note">No ${view==='inactive'?'inactive':'active'} people in this cycle.</p>`:view==='inactive'?`<p class="note">Not picked yet. Picking is done in the Active view.</p>`
       :`<p class="note">${remaining.length?`${n} of the ${remaining.length} people not yet reviewed this month will be picked at random.`:'Everyone has been picked this month.'}</p>
         <button class="btn ${cur===c?'primary':''}" data-act="pick" data-c="${c}" style="justify-self:start" ${remaining.length&&prevPicked?'':'disabled'}>${IC.shuffle}Pick ${n} at random</button>
         ${!prevPicked?'<span class="note">Pick cycle '+(c-1)+' first.</span>':''}`}
     </div>`}).join('');
-  const sm=auditSortMode(), recent=sm==='high'||sm==='low'?S.audits.slice().sort((a,b)=>(sm==='high'?-1:1)*(a.pct-b.pct)):S.audits.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,10);
+  const revCount={}; for(const a of S.audits){const k=a.evaluator||'—';revCount[k]=(revCount[k]||0)+1}
+  if(S.revF&&!revCount[S.revF])S.revF='';
+  const rf=S.revF||'', pool=rf?S.audits.filter(a=>(a.evaluator||'—')===rf):S.audits;
+  const byScore=(x,y)=>(x.noContacts?1:0)-(y.noContacts?1:0)||(sm==='high'?-1:1)*((x.pct||0)-(y.pct||0));
+  const sm=auditSortMode(), recent=sm==='high'||sm==='low'?pool.slice().sort(byScore):pool.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,rf?Infinity:10);
   return `${header('WhatsApp audits',`<b>${monthLabel(S.month)}.</b> Every 10 days a random third of the active team is picked, so each person is reviewed once a month. ${esc((S.settings.reviewers||[]).join(', '))} reviews their chats and scores six points.`,'','month')}
   <section class="grid g-tiles">
-    <div class="tile"><span class="lbl"><i></i>Active team</span><span class="val num">${active.length}</span><span class="sub">${pickCount(active.length,1)} per cycle</span></div>
-    <div class="tile"><span class="lbl"><i style="background:var(--good)"></i>Reviewed</span><span class="val num">${done}</span><span class="sub">${fmtPct(pct(done,active.length))} of the team</span></div>
-    <div class="tile"><span class="lbl"><i style="background:var(--gold)"></i>Waiting for review</span><span class="val num">${pendingAudits()}</span><span class="sub">Picked, not scored yet</span></div>
-    <div class="tile"><span class="lbl"><i style="background:var(--line)"></i>Not picked yet</span><span class="val num">${remaining.length}</span><span class="sub">Left for later cycles</span></div>
+    <div class="tile"><span class="lbl"><i></i>${view==='inactive'?'Inactive people':'Active team'}</span><span class="val num">${teamN}</span><span class="sub">${view==='inactive'?'Not in new picks':pickCount(active.length,1)+' per cycle'}</span></div>
+    <div class="tile"><span class="lbl"><i style="background:var(--good)"></i>Reviewed</span><span class="val num">${done}</span><span class="sub">${view==='inactive'?'Reviewed before going inactive':fmtPct(pct(done,active.length))+' of the team'}</span></div>
+    <div class="tile"><span class="lbl"><i style="background:var(--gold)"></i>Waiting for review</span><span class="val num">${waiting}</span><span class="sub">Picked, not scored yet</span></div>
+    <div class="tile"><span class="lbl"><i style="background:var(--line)"></i>Not picked yet</span><span class="val num">${notPicked}</span><span class="sub">${view==='inactive'?'Not in any cycle':'Left for later cycles'}</span></div>
   </section>
-  <div class="toolbar" style="justify-content:flex-end;align-items:center;gap:10px"><span class="note" style="font-weight:700">Sort reviewed people</span><div class="seg" role="group" aria-label="Sort reviewed people">${[['picked','Order picked'],['high','Score: high → low'],['low','Score: low → high']].map(([v,t])=>`<button type="button" data-act="auditSort" data-v="${v}" aria-pressed="${sortMode===v}">${t}</button>`).join('')}</div></div>
+  <div class="toolbar" style="justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap"><span class="note" style="font-weight:700">Show</span><div class="seg" role="group" aria-label="Show people">${[['active','Active'],['inactive','Inactive'],['all','Everyone']].map(([v,t])=>`<button type="button" data-act="auditView" data-v="${v}" aria-pressed="${view===v}">${t}</button>`).join('')}</div><span class="note" style="font-weight:700;margin-left:8px">Sort reviewed people</span><div class="seg" role="group" aria-label="Sort reviewed people">${[['picked','Order picked'],['high','Score: high → low'],['low','Score: low → high']].map(([v,t])=>`<button type="button" data-act="auditSort" data-v="${v}" aria-pressed="${sortMode===v}">${t}</button>`).join('')}</div></div>
   <section class="grid g-3">${cards}</section>
-  ${recent.length?`<section class="card"><div class="card-h"><div><h2>${sm==='high'?'Reviews · highest score first':sm==='low'?'Reviews · lowest score first':'Latest reviews'}</h2><p>Click a name to see their full breakdown</p></div></div><div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Person</th><th>Cycle</th><th>Reviewer</th><th class="r">Chats</th><th class="r">Score</th><th>Coaching note</th><th></th></tr></thead><tbody>
-    ${recent.map(a=>{const p=staffById(a.staffId);return `<tr><td class="num">${fmtDate(a.date)}</td><td>${p?`<div class="who-cell">${avatar(p)}<button class="namebtn" data-act="person" data-id="${p.id}">${esc(p.name)}</button></div>`:'—'}</td><td>${a.cycle}</td><td>${esc(a.evaluator||'')}</td><td class="r num">${a.chats||''}</td><td class="r"><span class="chip ${a.pct>=70?'good':a.pct>=50?'warn':'bad'}">${Math.round(a.pct)}</span></td><td style="white-space:normal;min-width:240px" class="note">${esc(a.notes||'')}</td><td class="r">${p?`<button class="btn sm" data-act="audit" data-id="${p.id}" data-c="${a.cycle}">Edit</button>`:''}</td></tr>`}).join('')}
+  ${S.audits.length?`<section class="card"><div class="card-h"><div><h2>Reviews by reviewer</h2><p>Who reviewed how many people in ${monthLabel(S.month)}. Click a name to see only their reviews below.</p></div></div><div class="seg" role="group" aria-label="Filter reviews by reviewer"><button type="button" data-act="revFilter" data-v="${esc(rf)}" aria-pressed="${!rf}" ${rf?'':'disabled'}>Everyone · ${S.audits.length}</button>${Object.entries(revCount).sort((x,y)=>y[1]-x[1]).map(([k,v])=>`<button type="button" data-act="revFilter" data-v="${esc(k)}" aria-pressed="${rf===k}">${esc(k)} · ${v}</button>`).join('')}</div></section>`:''}
+  ${recent.length?`<section class="card"><div class="card-h"><div><h2>${rf?'Reviews by '+esc(rf)+(sm==='high'?' · highest score first':sm==='low'?' · lowest score first':''):sm==='high'?'Reviews · highest score first':sm==='low'?'Reviews · lowest score first':'Latest reviews'}</h2><p>Click a name to see their full breakdown</p></div></div><div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Person</th><th>Cycle</th><th>Reviewer</th><th class="r">Chats</th><th class="r">Score</th><th>Coaching note</th><th></th></tr></thead><tbody>
+    ${recent.map(a=>{const p=staffById(a.staffId);return `<tr><td class="num">${fmtDate(a.date)}</td><td>${p?`<div class="who-cell">${avatar(p)}<button class="namebtn" data-act="person" data-id="${p.id}">${esc(p.name)}</button></div>`:'—'}</td><td>${a.cycle}</td><td>${esc(a.evaluator||'')}</td><td class="r num">${a.chats||''}</td><td class="r">${auditChip(a)}</td><td style="white-space:normal;min-width:240px" class="note">${esc(a.notes||'')}</td><td class="r">${p?`<button class="btn sm" data-act="audit" data-id="${p.id}" data-c="${a.cycle}">Edit</button>`:''}</td></tr>`}).join('')}
   </tbody></table></div></section>`:''}
   <section class="card"><div class="card-h"><div><h2>What gets checked</h2><p>Each point is rated 1 to 5. Six points add up to a score out of 100.</p></div></div>
     <div class="grid g-3">${CRITERIA.map((c,i)=>`<div class="prow" style="display:block;padding:12px 14px"><b><span class="muted num">${i+1}.</span> ${c.t}</b><div class="note">${c.d}</div></div>`).join('')}</div></section>`;
@@ -1526,8 +1558,8 @@ function vSetup(){
   const s=S.settings,w=s.weights;
   const wrow=(k,t,d)=>`<label class="f">${t}<input type="number" min="0" max="100" step="5" data-w="${k}" value="${+w[k]||0}"><span class="hint">${d}</span></label>`;
   return `${header('Settings','Reviewers, lead platforms, languages, branches, markets and how the score is worked out.','','none')}
-  <section class="card"><div class="card-h"><div><h2>WhatsApp reviewers</h2><p>People who can review chats. The first name is used by default in the review form.</p></div></div>
-    <label class="f">Reviewers (comma separated)<input type="text" id="sRev" value="${esc(s.reviewers.join(', '))}"></label></section>
+  <section class="card"><div class="card-h"><div><h2>WhatsApp reviewers</h2><p>People who can review chats. The ★ default is pre-selected in the review form.</p></div><button class="btn sm" data-act="addRev">${IC.plus}Add reviewer</button></div>
+    <div class="grid" style="gap:8px" id="revList">${reviewersOf().map(revRow).join('')}</div></section>
   <section class="card"><div class="card-h"><div><h2>Lead platforms</h2><p>Where leads come from. The group decides the summary on the dashboard (Paid ads, Website, Referral, Management…).</p></div><button class="btn sm" data-act="addPlat">${IC.plus}Add platform</button></div>
     <div class="grid" style="gap:8px" id="platList">${s.platforms.map((p,i)=>platRow(p,i)).join('')}</div></section>
   <section class="grid g-2">
@@ -1574,7 +1606,7 @@ function personModal(id){
    <div class="grid g-2"><div><h3 style="margin-bottom:10px">Score breakdown</h3>${bars(Object.entries(b.parts).map(([k,v])=>[LBL[k],Math.round(v)]),0)}</div>
    <div><h3 style="margin-bottom:10px">Leads by platform</h3>${bars(Object.entries(b.src).sort((x,y)=>y[1]-x[1]),b.n)}</div></div>
    <p class="note">${Object.entries(b.lang).map(([k,v])=>esc(k)+' '+v).join(' · ')}${b.n?' — ':''}${Object.entries(b.st).map(([k,v])=>k+' '+v).join(' · ')}</p>`:'<p class="note">No data this month.</p>'}
-   ${a.map(x=>`<div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3>WhatsApp review · ${x.month?MONTHS[+x.month.slice(5)-1]+' ':''}cycle ${x.cycle}${x.evaluator?' · '+esc(x.evaluator):''}${x.date?' · '+fmtDate(x.date):''}</h3>${!x.month||x.month===S.month?`<button class="btn sm" data-act="audit" data-id="${p.id}" data-c="${x.cycle}">Edit review</button>`:''}</div><div class="plist" style="margin-top:8px">${CRITERIA.map(c=>`<div class="prow"><span>${c.t}</span><b class="num">${(x.scores||{})[c.k]||'–'}/5</b></div>`).join('')}</div>${x.notes?`<p class="note" style="margin-top:8px">${esc(x.notes)}</p>`:''}</div>`).join('')}
+   ${a.map(x=>`<div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3>WhatsApp review · ${x.month?MONTHS[+x.month.slice(5)-1]+' ':''}cycle ${x.cycle}${x.evaluator?' · '+esc(x.evaluator):''}${x.date?' · '+fmtDate(x.date):''}</h3>${!x.month||x.month===S.month?`<button class="btn sm" data-act="audit" data-id="${p.id}" data-c="${x.cycle}">Edit review</button>`:''}</div>${x.noContacts?'<p style="margin-top:8px"><span class="chip mute">No contacts allotted</span> <span class="note">Not scored. Left out of the monthly score.</span></p>':`<div class="plist" style="margin-top:8px">${CRITERIA.map(c=>`<div class="prow"><span>${c.t}</span><b class="num">${(x.scores||{})[c.k]||'–'}/5</b></div>`).join('')}</div>`}${x.notes?`<p class="note" style="margin-top:8px">${esc(x.notes)}</p>`:''}</div>`).join('')}
    <div class="modal-f"><button class="btn" data-act="editPerson" data-id="${p.id}">Edit details</button><button class="btn primary" data-act="close">Done</button></div>`);
 }
 
@@ -1703,24 +1735,28 @@ async function impGo(){
 function auditForm(id,cycle){
   const p=staffById(id); if(!p)return;
   const saved=S.audits.find(a=>a.staffId===id), ex=saved||{scores:{}};
-  const revs=S.settings.reviewers.length?S.settings.reviewers:['Gokul Sir'];
-  const last=ex.evaluator||lastEvaluator(); const cur=revs.includes(last)?last:revs[0];
+  const revs=reviewersOf();
+  const typed=!!(saved&&ex.evaluator&&!revs.includes(ex.evaluator));
+  const last=ex.evaluator||lastEvaluator(); const cur=typed?'__custom':revs.includes(last)?last:revs[0];
+  const nc=!!ex.noContacts;
   openModal(`<div class="modal-h"><div class="who-cell">${avatar(p,true)}<div><h2>WhatsApp review · ${esc(p.name)}</h2><p>Cycle ${cycle} (${cycleRange(S.month,cycle)}) · ${langChips(p)} · open their WhatsApp and read recent lead chats.</p></div></div>${closeBtn}</div>
-  <div class="crit">${CRITERIA.map(c=>`<div class="critrow"><div><b>${c.t}</b><span>${c.d}</span></div><div class="rate" role="group" aria-label="${c.t}">${[1,2,3,4,5].map(v=>`<button type="button" data-act="rate" data-k="${c.k}" data-v="${v}" aria-pressed="${(ex.scores||{})[c.k]===v}">${v}</button>`).join('')}</div></div>`).join('')}</div>
+  <div class="ncbar"><button type="button" class="btn sm ncbtn" data-act="noContacts" aria-pressed="${nc}">No contacts allotted</button><span class="note">Use when no leads were given to this person, so there are no chats to check.</span></div>
+  <div class="crit${nc?' off':''}" id="aCrit">${CRITERIA.map(c=>`<div class="critrow"><div><b>${c.t}</b><span>${c.d}</span></div><div class="rate" role="group" aria-label="${c.t}">${[1,2,3,4,5].map(v=>`<button type="button" data-act="rate" data-k="${c.k}" data-v="${v}" aria-pressed="${(ex.scores||{})[c.k]===v}">${v}</button>`).join('')}</div></div>`).join('')}</div>
   <button type="button" class="btn sm" data-act="clearRates" style="justify-self:start;margin-top:-4px">Clear all ratings</button>
   <div class="form">
-    <label class="f">Reviewed by<select id="aEval">${revs.map(r=>`<option ${r===cur?'selected':''}>${esc(r)}</option>`).join('')}</select></label>
+    <label class="f">Reviewed by<select id="aEval">${revs.map(r=>`<option ${r===cur?'selected':''}>${esc(r)}</option>`).join('')}<option value="__custom" ${cur==='__custom'?'selected':''}>✏️ Type a name…</option></select><input type="text" id="aEvalTxt" placeholder="Type the reviewer's name" value="${typed?esc(ex.evaluator):''}" style="${cur==='__custom'?'':'display:none'}"></label>
     <label class="f">Chats checked<input type="number" min="0" id="aChats" value="${esc(ex.chats||'')}"></label>
     <label class="f">Date<input type="date" id="aDate" value="${esc(ex.date||todayStr())}"></label>
     <label class="f full">Coaching note<textarea id="aNotes" style="min-height:80px;font-family:var(--font-body);font-size:15px" placeholder="What to keep doing, what to fix">${esc(ex.notes||'')}</textarea></label>
   </div>
   ${saved?'<div id="delZone"></div>':''}
-  <div class="modal-f"><span style="margin-right:auto;display:flex;align-items:baseline;gap:6px" class="note"><span class="bigscore num" id="aScore">–</span>/100 <span id="aLeft"></span></span>${saved?`<button class="btn danger" data-act="askDelAudit" data-id="${id}" data-c="${cycle}">${IC.trash}Delete review</button>`:''}<button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="saveAudit" data-id="${id}" data-c="${cycle}">Save review</button></div>`);
+  <div class="modal-f"><span style="margin-right:auto;display:flex;align-items:baseline;gap:6px" class="note"><span class="bigscore num" id="aScore">–</span><span id="aOf">/100</span> <span id="aLeft"></span></span>${saved?`<button class="btn danger" data-act="askDelAudit" data-id="${id}" data-c="${cycle}">${IC.trash}Delete review</button>`:''}<button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="saveAudit" data-id="${id}" data-c="${cycle}">Save review</button></div>`);
   updAuditScore();
 }
 function lastEvaluator(){try{return localStorage.getItem('milife-evaluator')||''}catch(e){return ''}}
 function readRates(){const sc={};document.querySelectorAll('.rate button[aria-pressed="true"]').forEach(b=>sc[b.dataset.k]=+b.dataset.v);return sc}
-function updAuditScore(){const sc=readRates();const n=Object.keys(sc).length;const t=Object.values(sc).reduce((a,b)=>a+b,0);$('#aScore').textContent=n===CRITERIA.length?Math.round(t/30*100):'–';$('#aLeft').textContent=n===CRITERIA.length?'':`${CRITERIA.length-n} still to rate`}
+function ncOn(){const b=document.querySelector('[data-act="noContacts"]');return !!b&&b.getAttribute('aria-pressed')==='true'}
+function updAuditScore(){if(ncOn()){$('#aScore').textContent='';$('#aOf').textContent='';$('#aLeft').innerHTML='<b>No contacts allotted</b> · not scored';return}$('#aOf').textContent='/100';const sc=readRates();const n=Object.keys(sc).length;const t=Object.values(sc).reduce((a,b)=>a+b,0);$('#aScore').textContent=n===CRITERIA.length?Math.round(t/30*100):'–';$('#aLeft').textContent=n===CRITERIA.length?'':`${CRITERIA.length-n} still to rate`}
 
 /* ================= actions ================= */
 async function changeMonth(d){S.month=shiftMonth(S.month,d);S.leadF.page=0;try{await loadAudits()}catch(e){toast('Could not load that month')}render()}
@@ -1780,7 +1816,7 @@ async function act(name,el){
     case 'sort': {const k=el.dataset.k; S.boardSort=S.boardSort.k===k?{k,dir:-S.boardSort.dir}:{k,dir:k==='name'?1:-1}; render(); break}
     case 'exportBoard': {
       const board=boardRows(computeBoard(S.staff,leadsOfMonth(),auditsInRange(),S.settings));
-      const lines=[['Rank','Name','Languages','Branch','Leads','Confirmed','Confirmation rate %','WhatsApp review','Score','Grade']].concat(board.map(b=>[b.rank||'',b.p.name,langsOf(b.p).join(' + '),b.p.branch,b.n,b.c,b.n?(b.rate*100).toFixed(1):'',b.audit!=null?Math.round(b.audit):'',b.score!=null?Math.round(b.score):'',b.grade.t]));
+      const lines=[['Rank','Name','Languages','Branch','Leads','Confirmed','Confirmation rate %','WhatsApp review','Score','Grade']].concat(board.map(b=>[b.rank||'',b.p.name,langsOf(b.p).join(' + '),b.p.branch,b.n,b.c,b.n?(b.rate*100).toFixed(1):'',b.audit!=null?Math.round(b.audit):b.noContacts?'No contacts allotted':'',b.score!=null?Math.round(b.score):'',b.grade.t]));
       await offerFile(`milife-leaderboard-${S.month}.csv`,lines.map(r=>r.map(v=>/[",\n]/.test(String(v))?`"${String(v).replace(/"/g,'""')}"`:v).join(',')).join('\n')); break}
     case 'import': importModal(); break;
     case 'impRead': impRead(); break;
@@ -1855,6 +1891,12 @@ async function act(name,el){
     case 'audit': auditForm(id,c); break;
     case 'auditSort': try{localStorage.setItem('milife-audit-sort',el.dataset.v)}catch(e){} render(); break;
     case 'rate': el.parentElement.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===el))); updAuditScore(); break;
+    case 'noContacts': {const on=el.getAttribute('aria-pressed')!=='true'; el.setAttribute('aria-pressed',String(on)); $('#aCrit').classList.toggle('off',on); updAuditScore(); break}
+    case 'auditView': try{localStorage.setItem('milife-audit-view',el.dataset.v)}catch(e){} render(); break;
+    case 'revFilter': S.revF=S.revF===el.dataset.v?'':el.dataset.v; render(); break;
+    case 'addRev': {const l=readRevRows();l.push('');$('#revList').innerHTML=l.map(revRow).join('');const i=document.querySelector(`[data-rev="${l.length-1}"]`);i&&i.focus();break}
+    case 'delRev': {const l=readRevRows(),i=+el.dataset.i; if(l.filter((v,k)=>k!==i&&v.trim()).length<1){toast('Keep at least one reviewer');break} l.splice(i,1); $('#revList').innerHTML=l.map(revRow).join(''); break}
+    case 'revDefault': {const l=readRevRows(),i=+el.dataset.i; if(!l[i].trim()){toast('Type a name first');break} l.unshift(l.splice(i,1)[0]); $('#revList').innerHTML=l.map(revRow).join(''); break}
     case 'clearRates': document.querySelectorAll('.rate button[aria-pressed="true"]').forEach(b=>b.setAttribute('aria-pressed','false')); updAuditScore(); break;
     case 'askDelAudit': $('#delZone').innerHTML=`<div class="banner offline"><span class="sp">Delete ${esc(staffById(id).name)}'s review for this month? They stay in cycle ${c} and can be reviewed again.</span><button class="btn sm danger solid" data-act="doDelAudit" data-id="${id}" data-c="${c}">Delete review</button></div>`; $('#delZone').scrollIntoView({block:'nearest'}); break;
     case 'doDelAudit': {
@@ -1864,15 +1906,17 @@ async function act(name,el){
       S.audits=S.audits.filter(x=>x.staffId!==id); S.auditsAll[S.month]=S.audits;
       closeModal(); toast(`Review deleted · ${staffById(id).name} is waiting for review again`); render(); break}
     case 'saveAudit': {
-      const sc=readRates(); if(Object.keys(sc).length<CRITERIA.length){toast('Rate all six points first');break}
+      const noC=ncOn(), sc=noC?{}:readRates(); if(!noC&&Object.keys(sc).length<CRITERIA.length){toast('Rate all six points first');break}
+      const evSel=$('#aEval').value, evaluator=evSel==='__custom'?$('#aEvalTxt').value.trim():evSel;
+      if(!evaluator){toast("Type the reviewer's name");$('#aEvalTxt').focus();break}
       const total=Object.values(sc).reduce((a,b)=>a+b,0);
-      const a={month:S.month,cycle:c,staffId:id,scores:sc,pct:total/30*100,chats:+$('#aChats').value||0,evaluator:$('#aEval').value,date:$('#aDate').value,notes:$('#aNotes').value.trim(),at:new Date().toISOString()};
+      const a={month:S.month,cycle:c,staffId:id,scores:sc,pct:noC?null:total/30*100,noContacts:noC,chats:+$('#aChats').value||0,evaluator,date:$('#aDate').value,notes:$('#aNotes').value.trim(),at:new Date().toISOString()};
       try{localStorage.setItem('milife-evaluator',a.evaluator)}catch(e){}
       const docId=`${S.month}_${id}`;
       if(Store.mode==='db'&&!await save('audits',docId,a))break;
       S.audits=S.audits.filter(x=>x.staffId!==id).concat([Object.assign({id:docId},a)]);
       S.auditsAll[S.month]=S.audits;
-      closeModal(); toast(`Review saved · ${Math.round(a.pct)}/100`); render(); break}
+      closeModal(); toast(noC?'Review saved · No contacts allotted':`Review saved · ${Math.round(a.pct)}/100`); render(); break}
     case 'addPlat': {const list=readPlatforms();list.push({n:'',g:'Paid ads'});$('#platList').innerHTML=list.map((p,i)=>platRow(p,i)).join('');const inp=document.querySelector(`[data-pn="${list.length-1}"]`);inp&&inp.focus();break}
     case 'delPlat': {const list=readPlatforms().filter((_,i)=>i!==+el.dataset.i);$('#platList').innerHTML=list.map((p,i)=>platRow(p,i)).join('');break}
     case 'saveSettings': {
@@ -1880,8 +1924,9 @@ async function act(name,el){
       const list=v=>v.split(',').map(x=>x.trim()).filter(Boolean);
       s.minLeads=Math.max(1,+$('#sMin').value||1); s.target=Math.max(0,+$('#sTarget').value||0);
       const pl=readPlatforms(); if(pl.length)s.platforms=pl;
+      const rv=readReviewers(); if(!rv.length){toast('Add at least one reviewer');break} s.reviewers=rv;
       s.currency=$('#sCur').value;
-      for(const [k,idq] of [['channels','#sCh'],['languages','#sLang'],['reviewers','#sRev'],['regions','#sReg'],['creatives','#sCre'],['branches','#sBr']]){const v=list($(idq).value); if(v.length)s[k]=v}
+      for(const [k,idq] of [['channels','#sCh'],['languages','#sLang'],['regions','#sReg'],['creatives','#sCre'],['branches','#sBr']]){const v=list($(idq).value); if(v.length)s[k]=v}
       s.confirmWords=$('#sConf').value;
       if(Store.mode==='db'&&!await save('config','main',s))break; toast('Settings saved'); render(); break}
     case 'resetSettings': {S.settings=JSON.parse(JSON.stringify(DEFAULT_SETTINGS));render();toast('Defaults restored. Press Save to keep them.');break}
@@ -1931,6 +1976,7 @@ document.addEventListener('submit',e=>e.preventDefault());
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset.act==='leadStatus'){updateLeadStatus(t);return}
+  if(t.id==='aEval'){const box=$('#aEvalTxt');box.style.display=t.value==='__custom'?'':'none';if(t.value==='__custom')box.focus();return}
   if(t.dataset.cf){S.cf[t.dataset.cf]=t.value;render();return}
   if(t.id==='periodSel'){const v=t.value;if(v==='custom'){const r=curRange();S.period={mode:'custom',from:r.from,to:r.to>todayStr()?todayStr():r.to};render();return}S.period={mode:v};if(v==='month'&&!S.month)S.month=monthOf(todayStr());changePeriod();return}
   if(t.id==='campSrc'){S.campSrc=t.value;render();return}
