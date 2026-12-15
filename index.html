@@ -279,8 +279,8 @@ label.f .hint{font-weight:500;color:var(--muted);font-size:12.5px}
 .revrow{display:flex;gap:8px;align-items:center}
 .revrow input{flex:1;min-width:0}
 .revrow .btn[aria-pressed="true"]{background:var(--gold);color:#fff;border-color:var(--gold)}
-.prow .who{display:grid;min-width:0;gap:1px}
-.prow .who small{font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prow .pwho{display:grid;min-width:0;gap:1px}
+.prow .pwho small{font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bigscore{font-family:var(--font-display);font-weight:900;font-size:40px;line-height:1;color:var(--teal-ink)}
 
 /* modal */
@@ -1498,7 +1498,7 @@ function vAudits(){
     return `<div class="card cycle ${cur===c?'now':''}">
       <div class="meta"><div><h2>Cycle ${c}</h2><span class="when">${cycleRange(S.month,c)}</span></div>
         ${ids.length?`<div class="ring" style="--p:${pct(reviewed,ids.length)}"><b class="num">${reviewed}/${ids.length}</b></div>`:raw.length?'':(cur>c?'<span class="chip bad">Missed</span>':'<span class="chip mute">Not picked</span>')}</div>
-      ${ids.length?`<div class="plist">${ids.map(id=>{const p=staffById(id);const a=auditBy[id];return `<div class="prow"><span class="pn">${avatar(p)}<span class="who"><span>${esc(p.name)}${p.active===false?' <span class="chip mute">Inactive</span>':''}</span>${a&&(a.evaluator||a.date)?`<small>by ${esc(a.evaluator||'—')}${a.date?' · '+fmtDate(a.date):''}</small>`:''}</span></span><span class="pa">${a?`${auditChip(a)}<button class="btn sm" data-act="audit" data-id="${id}" data-c="${c}">Edit</button>`:`<button class="btn sm" data-act="swap" data-id="${id}" data-c="${c}" title="Swap for someone not yet picked (on leave etc.)">Swap</button><button class="btn sm primary" data-act="audit" data-id="${id}" data-c="${c}">Review</button>`}</span></div>`}).join('')}</div>
+      ${ids.length?`<div class="plist">${ids.map(id=>{const p=staffById(id);const a=auditBy[id];return `<div class="prow"><span class="pn">${avatar(p)}<span class="pwho"><span>${esc(p.name)}${p.active===false?' <span class="chip mute">Inactive</span>':''}</span>${a&&(a.evaluator||a.date)?`<small>by ${esc(a.evaluator||'—')}${a.date?' · '+fmtDate(a.date):''}</small>`:''}</span></span><span class="pa">${a?`${auditChip(a)}<button class="btn sm" data-act="audit" data-id="${id}" data-c="${c}">Edit</button>`:`<button class="btn sm" data-act="swap" data-id="${id}" data-c="${c}" title="Swap for someone not yet picked (on leave etc.)">Swap</button><button class="btn sm primary" data-act="audit" data-id="${id}" data-c="${c}">Review</button>`}</span></div>`}).join('')}</div>
         ${rawReviewed===0&&view!=='inactive'?`<button class="btn sm" data-act="repick" data-c="${c}" style="justify-self:start">${IC.shuffle}Clear and pick again</button>`:''}`
       :raw.length?`<p class="note">No ${view==='inactive'?'inactive':'active'} people in this cycle.</p>`:view==='inactive'?`<p class="note">Not picked yet. Picking is done in the Active view.</p>`
       :`<p class="note">${remaining.length?`${n} of the ${remaining.length} people not yet reviewed this month will be picked at random.`:'Everyone has been picked this month.'}</p>
