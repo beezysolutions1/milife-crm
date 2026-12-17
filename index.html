@@ -283,6 +283,13 @@ label.f .hint{font-weight:500;color:var(--muted);font-size:12.5px}
 .btn .pend{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--warn);margin-left:2px}
 .addlist{display:grid;gap:6px;max-height:340px;overflow:auto;margin-top:8px}
 .addlist .prow{cursor:default}
+.lstats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.lstats div{background:var(--surface-2);border:1px solid var(--line-2);border-radius:12px;padding:8px 10px;min-width:0}
+.lstats b{display:block;font-family:var(--font-display);font-size:19px;font-weight:900}
+.lstats span{font-size:11.5px;color:var(--muted);font-weight:800;white-space:nowrap}
+.tn{padding-left:8px!important;padding-right:8px!important}
+.lshead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+@media (max-width:640px){.lstats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .addgrp{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-top:12px}
 .prow .pwho small{font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bigscore{font-family:var(--font-display);font-weight:900;font-size:40px;line-height:1;color:var(--teal-ink)}
@@ -651,6 +658,24 @@ function reviewersOf(){return (S.settings.reviewers&&S.settings.reviewers.length
 function revRow(n,i){return `<div class="revrow"><input type="text" data-rev="${i}" value="${esc(n)}" placeholder="Reviewer's name" aria-label="Reviewer ${i+1}"><button type="button" class="btn sm" data-act="revDefault" data-i="${i}" aria-pressed="${i===0}" title="Pre-selected in the review form">★ ${i===0?'Default':'Make default'}</button><button type="button" class="btn sm" data-act="delRev" data-i="${i}" title="Remove" aria-label="Remove reviewer">✕</button></div>`}
 function readReviewers(){const seen=new Set(),out=[];document.querySelectorAll('[data-rev]').forEach(i=>{const v=i.value.trim();if(v&&!seen.has(v.toLowerCase())){seen.add(v.toLowerCase());out.push(v)}});return out}
 function readRevRows(){return [...document.querySelectorAll('[data-rev]')].map(i=>i.value)}
+/* One person's lead numbers between two dates (YYYY-MM-DD), read live from the loaded lead sheets. */
+function leadStats(id,from,to){
+  const o={n:0,contacted:0,fu:0,c:0,lost:0};
+  for(const ch of S.chunks)for(const r of (ch.rows||[])){
+    if(r.s!==id||r.d<from||r.d>to)continue;
+    const st=r.st==='Converted'?'Confirmed':(r.st||'New');
+    o.n++; if(st!=='New')o.contacted++; if(st==='Follow-up')o.fu++; else if(st==='Confirmed')o.c++; else if(st==='Lost')o.lost++;
+  }
+  o.rate=o.n?o.c/o.n:0; return o;
+}
+function cycleDates(m,c){const p=d=>m+'-'+String(d).padStart(2,'0');return c===1?[p(1),p(10)]:c===2?[p(11),p(20)]:[p(21),p(daysIn(m))]}
+function statsRange(){try{return localStorage.getItem('milife-review-range')==='month'?'month':'cycle'}catch(e){return 'cycle'}}
+function statsBoxes(o){return `<div class="lstats"><div><span>Leads came</span><b class="num">${o.n}</b></div><div><span>Contacted</span><b class="num">${o.contacted}</b></div><div><span>Follow-up</span><b class="num">${o.fu}</b></div><div><span>Confirmed</span><b class="num">${o.c}</b></div><div><span>Lost</span><b class="num">${o.lost}</b></div><div><span>Conf. rate</span><b class="num">${o.n?fmtPct(o.rate*100,1):'–'}</b></div></div>`}
+function statsLine(o){return `${o.n} leads · ${o.contacted} contacted · ${o.fu} follow-up · ${o.c} confirmed · ${o.lost} lost`}
+function reviewStatsHTML(id,cycle){
+  const r=statsRange(), [f,t]=r==='month'?[S.month+'-01',S.month+'-'+String(daysIn(S.month)).padStart(2,'0')]:cycleDates(S.month,cycle);
+  return `<div class="lshead"><b style="font-size:13px">Live lead status · ${r==='month'?monthLabel(S.month):'Cycle '+cycle+' ('+cycleRange(S.month,cycle)+')'}</b><div class="seg" role="group" aria-label="Period for lead numbers"><button type="button" data-act="aStatsRange" data-v="cycle" data-id="${id}" data-c="${cycle}" aria-pressed="${r==='cycle'}">This cycle</button><button type="button" data-act="aStatsRange" data-v="month" data-id="${id}" data-c="${cycle}" aria-pressed="${r==='month'}">Whole month</button></div></div>${statsBoxes(leadStats(id,f,t))}`;
+}
 function markRevDirty(on){S.revDirty=!!on;const t=document.getElementById('revDirty');if(t)t.style.display=on?'':'none'}
 /* Who is done this month (reviewed or "no contacts"). */
 function reviewedSet(){return new Set(S.audits.map(a=>a.staffId))}
@@ -1567,10 +1592,15 @@ function vAudits(){
 function vTeam(){
   const f=S.teamF,q=normTxt(f.q);
   const branches=[...new Set(S.staff.map(p=>p.branch))].sort();
-  const rows=S.staff.filter(p=>(!q||normTxt(p.name+' '+p.code).includes(q))&&(!f.lang||langsOf(p).includes(f.lang))&&(!f.branch||p.branch===f.branch)&&(f.status==='all'||(f.status==='active'?p.active!==false:p.active===false)));
+  let rows=S.staff.filter(p=>(!q||normTxt(p.name+' '+p.code).includes(q))&&(!f.lang||langsOf(p).includes(f.lang))&&(!f.branch||p.branch===f.branch)&&(f.status==='all'||(f.status==='active'?p.active!==false:p.active===false)));
   const act=S.staff.filter(p=>p.active!==false);
   const multi=act.filter(p=>langsOf(p).length>1).length;
-  return `${header('Sales team',`${act.length} active people. Leads are matched to people by name, so use the same names as your lead sheet.`,`<button class="btn" data-act="pasteTeam">Paste a list</button><button class="btn primary" data-act="addPerson">${IC.plus}Add person</button>`,'none')}
+  const LS={}; for(const p of S.staff)LS[p.id]={n:0,contacted:0,fu:0,c:0,lost:0};
+  for(const l of leadsOfMonth()){const o=LS[l.s]; if(!o)continue; const st=l.st||'New'; o.n++; if(st!=='New')o.contacted++; if(st==='Follow-up')o.fu++; else if(st==='Confirmed')o.c++; else if(st==='Lost')o.lost++}
+  const ts=S.teamSort; if(ts)rows.sort((a,b)=>ts.dir*(LS[a.id][ts.k]-LS[b.id][ts.k])||a.name.localeCompare(b.name));
+  const tth=(k,t)=>`<th class="sortable r tn" data-act="teamSort" data-k="${k}" title="Sort by ${t}">${t}${ts&&ts.k===k?(ts.dir>0?' ↑':' ↓'):''}</th>`;
+  const num=v=>`<td class="r num tn">${v||'<span class="muted">0</span>'}</td>`;
+  return `${header('Sales team',`${act.length} active people. Lead numbers are for ${esc(periodLabel())}; click a column to sort. Leads are matched to people by name, so use the same names as your lead sheet.`,`<button class="btn" data-act="pasteTeam">Paste a list</button><button class="btn primary" data-act="addPerson">${IC.plus}Add person</button>`)}
   <section class="grid g-tiles">
     ${S.settings.languages.map(l=>`<div class="tile"><span class="lbl"><i style="background:${langColor(l)}"></i>${esc(l)}</span><span class="val num">${act.filter(p=>langsOf(p).includes(l)).length}</span><span class="sub">people handle ${esc(l)} leads</span></div>`).join('')}
     <div class="tile"><span class="lbl"><i style="background:var(--gold)"></i>Multi-language</span><span class="val num">${multi}</span><span class="sub">handle 2 or more languages</span></div>
@@ -1582,8 +1612,8 @@ function vTeam(){
       <select id="tbranch" aria-label="Branch"><option value="">All branches</option>${branches.map(b=>`<option ${f.branch===b?'selected':''}>${esc(b)}</option>`).join('')}</select>
       <select id="tstatus" aria-label="Status">${[['active','Active'],['inactive','Inactive'],['all','Everyone']].map(([v,t])=>`<option value="${v}" ${f.status===v?'selected':''}>${t}</option>`).join('')}</select>
     </div>
-    ${rows.length?`<div class="tbl-wrap"><table><thead><tr><th>Person</th><th>Languages</th><th>Branch</th><th>WhatsApp</th><th>Status</th><th></th></tr></thead><tbody>
-    ${rows.map(p=>`<tr class="rowlink" data-person="${p.id}"><td><div class="who-cell">${avatar(p)}<div><button class="namebtn" data-act="person" data-id="${p.id}">${esc(p.name)}</button><small>${esc(p.role)}${p.notes?' · '+esc(p.notes):''}</small></div></div></td><td>${langChips(p)}</td><td>${esc(p.branch)}</td><td class="num">${esc(p.phone||'')}</td><td>${p.active!==false?'<span class="chip good">Active</span>':'<span class="chip mute">Inactive</span>'}</td>
+    ${rows.length?`<div class="tbl-wrap"><table><thead><tr><th>Person</th><th>Languages</th><th>Branch</th>${tth('n','Leads')}${tth('contacted','Contacted')}${tth('fu','Follow-up')}${tth('c','Confirmed')}${tth('lost','Lost')}<th>WhatsApp</th><th>Status</th><th></th></tr></thead><tbody>
+    ${rows.map(p=>`<tr class="rowlink" data-person="${p.id}"><td><div class="who-cell">${avatar(p)}<div><button class="namebtn" data-act="person" data-id="${p.id}">${esc(p.name)}</button><small>${esc(p.role)}${p.notes?' · '+esc(p.notes):''}</small></div></div></td><td>${langChips(p)}</td><td>${esc(p.branch)}</td>${num(LS[p.id].n)}${num(LS[p.id].contacted)}${num(LS[p.id].fu)}${num(LS[p.id].c)}${num(LS[p.id].lost)}<td class="num">${esc(p.phone||'')}</td><td>${p.active!==false?'<span class="chip good">Active</span>':'<span class="chip mute">Inactive</span>'}</td>
       <td><button class="btn sm" data-act="editPerson" data-id="${p.id}">Edit</button></td></tr>`).join('')}
     </tbody></table></div>`:`<div class="empty"><img src="emblem.png" alt=""><h2>No one here</h2><p>Add people one by one, or paste the names from your lead sheet's dropdown.</p></div>`}
   </section>`;
@@ -1638,11 +1668,11 @@ function personModal(id){
   const a=auditsInRange().filter(x=>x.staffId===id);
   const LBL={audit:'WhatsApp review',confirmations:'Confirmations',closing:'Confirmation rate',volume:'Lead volume'};
   openModal(`<div class="modal-h"><div class="who-cell">${avatar(p,true)}<div><h2>${esc(p.name)}</h2><p>${esc(p.role)} · ${esc(p.branch)} · ${langChips(p)}</p></div></div>${closeBtn}</div>
-   ${b?`<div class="kv"><div><span>Score</span><b class="num">${b.score!=null?Math.round(b.score):'–'}</b></div><div><span>Rank</span><b class="num">${b.rank||'–'}</b></div><div><span>Leads</span><b class="num">${b.n}</b></div><div><span>Confirmed</span><b class="num">${b.c}</b></div><div><span>Conf. rate</span><b class="num">${b.n?fmtPct(b.rate*100,1):'–'}</b></div><div><span>WhatsApp</span><b class="num">${b.audit!=null?Math.round(b.audit):'–'}</b></div></div>
+   ${b?`<div class="kv"><div><span>Score</span><b class="num">${b.score!=null?Math.round(b.score):'–'}</b></div><div><span>Rank</span><b class="num">${b.rank||'–'}</b></div><div><span>Leads came</span><b class="num">${b.n}</b></div><div><span>Contacted</span><b class="num">${b.n-(b.st.New||0)}</b></div><div><span>Follow-up</span><b class="num">${b.st['Follow-up']||0}</b></div><div><span>Confirmed</span><b class="num">${b.c}</b></div><div><span>Lost</span><b class="num">${b.st.Lost||0}</b></div><div><span>Conf. rate</span><b class="num">${b.n?fmtPct(b.rate*100,1):'–'}</b></div><div><span>WhatsApp</span><b class="num">${b.audit!=null?Math.round(b.audit):'–'}</b></div></div>
    <div class="grid g-2"><div><h3 style="margin-bottom:10px">Score breakdown</h3>${bars(Object.entries(b.parts).map(([k,v])=>[LBL[k],Math.round(v)]),0)}</div>
    <div><h3 style="margin-bottom:10px">Leads by platform</h3>${bars(Object.entries(b.src).sort((x,y)=>y[1]-x[1]),b.n)}</div></div>
    <p class="note">${Object.entries(b.lang).map(([k,v])=>esc(k)+' '+v).join(' · ')}${b.n?' — ':''}${Object.entries(b.st).map(([k,v])=>k+' '+v).join(' · ')}</p>`:'<p class="note">No data this month.</p>'}
-   ${a.map(x=>`<div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3>WhatsApp review · ${x.month?MONTHS[+x.month.slice(5)-1]+' ':''}cycle ${x.cycle}${x.evaluator?' · '+esc(x.evaluator):''}${x.date?' · '+fmtDate(x.date):''}</h3>${!x.month||x.month===S.month?`<button class="btn sm" data-act="audit" data-id="${p.id}" data-c="${x.cycle}">Edit review</button>`:''}</div>${x.noContacts?'<p style="margin-top:8px"><span class="chip mute">No contacts allotted</span> <span class="note">Not scored. Left out of the monthly score.</span></p>':`<div class="plist" style="margin-top:8px">${CRITERIA.map(c=>`<div class="prow"><span>${c.t}</span><b class="num">${(x.scores||{})[c.k]||'–'}/5</b></div>`).join('')}</div>`}${x.notes?`<p class="note" style="margin-top:8px">${esc(x.notes)}</p>`:''}</div>`).join('')}
+   ${a.map(x=>`<div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3>WhatsApp review · ${x.month?MONTHS[+x.month.slice(5)-1]+' ':''}cycle ${x.cycle}${x.evaluator?' · '+esc(x.evaluator):''}${x.date?' · '+fmtDate(x.date):''}</h3>${!x.month||x.month===S.month?`<button class="btn sm" data-act="audit" data-id="${p.id}" data-c="${x.cycle}">Edit review</button>`:''}</div>${x.noContacts?'<p style="margin-top:8px"><span class="chip mute">No contacts allotted</span> <span class="note">Not scored. Left out of the monthly score.</span></p>':`<div class="plist" style="margin-top:8px">${CRITERIA.map(c=>`<div class="prow"><span>${c.t}</span><b class="num">${(x.scores||{})[c.k]||'–'}/5</b></div>`).join('')}</div>`}${x.stats&&x.stats.cycle?`<p class="note" style="margin-top:8px"><b>At review</b> · cycle ${x.cycle}: ${statsLine(x.stats.cycle)}${x.stats.month?` <br>Whole month then: ${statsLine(x.stats.month)}`:''}</p>`:''}${x.notes?`<p class="note" style="margin-top:8px">${esc(x.notes)}</p>`:''}</div>`).join('')}
    <div class="modal-f"><button class="btn" data-act="editPerson" data-id="${p.id}">Edit details</button><button class="btn primary" data-act="close">Done</button></div>`);
 }
 
@@ -1776,6 +1806,7 @@ function auditForm(id,cycle){
   const last=ex.evaluator||lastEvaluator(); const cur=typed?'__custom':revs.includes(last)?last:revs[0];
   const nc=!!ex.noContacts;
   openModal(`<div class="modal-h"><div class="who-cell">${avatar(p,true)}<div><h2>WhatsApp review · ${esc(p.name)}</h2><p>Cycle ${cycle} (${cycleRange(S.month,cycle)}) · ${langChips(p)} · open their WhatsApp and read recent lead chats.</p></div></div>${closeBtn}</div>
+  <div id="aStats" style="display:grid;gap:8px">${reviewStatsHTML(id,cycle)}</div>
   <div class="ncbar"><button type="button" class="btn sm ncbtn" data-act="noContacts" aria-pressed="${nc}">No contacts allotted</button><span class="note">Use when no leads were given to this person, so there are no chats to check.</span></div>
   <div class="crit${nc?' off':''}" id="aCrit">${CRITERIA.map(c=>`<div class="critrow"><div><b>${c.t}</b><span>${c.d}</span></div><div class="rate" role="group" aria-label="${c.t}">${[1,2,3,4,5].map(v=>`<button type="button" data-act="rate" data-k="${c.k}" data-v="${v}" aria-pressed="${(ex.scores||{})[c.k]===v}">${v}</button>`).join('')}</div></div>`).join('')}</div>
   <button type="button" class="btn sm" data-act="clearRates" style="justify-self:start;margin-top:-4px">Clear all ratings</button>
@@ -1927,6 +1958,8 @@ async function act(name,el){
     case 'audit': auditForm(id,c); break;
     case 'auditSort': try{localStorage.setItem('milife-audit-sort',el.dataset.v)}catch(e){} render(); break;
     case 'rate': el.parentElement.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===el))); updAuditScore(); break;
+    case 'aStatsRange': try{localStorage.setItem('milife-review-range',el.dataset.v)}catch(e){} $('#aStats').innerHTML=reviewStatsHTML(id,c); break;
+    case 'teamSort': {const k=el.dataset.k; S.teamSort=S.teamSort&&S.teamSort.k===k?(S.teamSort.dir<0?{k,dir:1}:null):{k,dir:-1}; render(); break}
     case 'noContacts': {const on=el.getAttribute('aria-pressed')!=='true'; el.setAttribute('aria-pressed',String(on)); $('#aCrit').classList.toggle('off',on); updAuditScore(); break}
     case 'auditView': try{localStorage.setItem('milife-audit-view',el.dataset.v)}catch(e){} render(); break;
     case 'revFilter': S.revF=S.revF===el.dataset.v?'':el.dataset.v; render(); break;
@@ -1978,7 +2011,8 @@ async function act(name,el){
       const evSel=$('#aEval').value, evaluator=evSel==='__custom'?$('#aEvalTxt').value.trim():evSel;
       if(!evaluator){toast("Type the reviewer's name");$('#aEvalTxt').focus();break}
       const total=Object.values(sc).reduce((a,b)=>a+b,0);
-      const a={month:S.month,cycle:c,staffId:id,scores:sc,pct:noC?null:total/30*100,noContacts:noC,chats:+$('#aChats').value||0,evaluator,date:$('#aDate').value,notes:$('#aNotes').value.trim(),at:new Date().toISOString()};
+      const [cf,ct]=cycleDates(S.month,c), stats={cycle:leadStats(id,cf,ct),month:leadStats(id,S.month+'-01',S.month+'-'+String(daysIn(S.month)).padStart(2,'0'))};
+      const a={month:S.month,cycle:c,staffId:id,scores:sc,pct:noC?null:total/30*100,noContacts:noC,stats,chats:+$('#aChats').value||0,evaluator,date:$('#aDate').value,notes:$('#aNotes').value.trim(),at:new Date().toISOString()};
       try{localStorage.setItem('milife-evaluator',a.evaluator)}catch(e){}
       const docId=`${S.month}_${id}`;
       if(Store.mode==='db'&&!await save('audits',docId,a))break;
