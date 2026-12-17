@@ -280,6 +280,10 @@ label.f .hint{font-weight:500;color:var(--muted);font-size:12.5px}
 .revrow input{flex:1;min-width:0}
 .revrow .btn[aria-pressed="true"]{background:var(--gold);color:#fff;border-color:var(--gold)}
 .prow .pwho{display:grid;min-width:0;gap:1px}
+.btn .pend{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--warn);margin-left:2px}
+.addlist{display:grid;gap:6px;max-height:340px;overflow:auto;margin-top:8px}
+.addlist .prow{cursor:default}
+.addgrp{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-top:12px}
 .prow .pwho small{font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bigscore{font-family:var(--font-display);font-weight:900;font-size:40px;line-height:1;color:var(--teal-ink)}
 
@@ -647,6 +651,37 @@ function reviewersOf(){return (S.settings.reviewers&&S.settings.reviewers.length
 function revRow(n,i){return `<div class="revrow"><input type="text" data-rev="${i}" value="${esc(n)}" placeholder="Reviewer's name" aria-label="Reviewer ${i+1}"><button type="button" class="btn sm" data-act="revDefault" data-i="${i}" aria-pressed="${i===0}" title="Pre-selected in the review form">★ ${i===0?'Default':'Make default'}</button><button type="button" class="btn sm" data-act="delRev" data-i="${i}" title="Remove" aria-label="Remove reviewer">✕</button></div>`}
 function readReviewers(){const seen=new Set(),out=[];document.querySelectorAll('[data-rev]').forEach(i=>{const v=i.value.trim();if(v&&!seen.has(v.toLowerCase())){seen.add(v.toLowerCase());out.push(v)}});return out}
 function readRevRows(){return [...document.querySelectorAll('[data-rev]')].map(i=>i.value)}
+function markRevDirty(on){S.revDirty=!!on;const t=document.getElementById('revDirty');if(t)t.style.display=on?'':'none'}
+/* Who is done this month (reviewed or "no contacts"). */
+function reviewedSet(){return new Set(S.audits.map(a=>a.staffId))}
+/* Active people per picked cycle, and the moves that bring the cycles within 1 of each other.
+   Only people not reviewed yet move; cycles that have not been picked are left alone. */
+function balancePlan(){
+  const done=reviewedSet(), isAct=id=>{const p=staffById(id);return !!p&&p.active!==false};
+  const cyc={1:(S.cycles.c1||[]).filter(isAct),2:(S.cycles.c2||[]).filter(isAct),3:(S.cycles.c3||[]).filter(isAct)};
+  const used=[1,2,3].filter(c=>(S.cycles['c'+c]||[]).length>0), moves=[];
+  if(used.length<2)return {moves,used,counts:used.map(c=>cyc[c].length),stuck:false};
+  for(let guard=0;guard<200;guard++){
+    const by=used.slice().sort((a,b)=>cyc[b].length-cyc[a].length||b-a), min=used.slice().sort((a,b)=>cyc[a].length-cyc[b].length||a-b)[0];
+    const src=by.find(c=>cyc[c].length>cyc[min].length+1&&cyc[c].some(id=>!done.has(id)));
+    if(!src)break;
+    const id=cyc[src].filter(x=>!done.has(x)).pop();
+    cyc[src]=cyc[src].filter(x=>x!==id); cyc[min].push(id); moves.push({id,from:src,to:min});
+  }
+  const counts=used.map(c=>cyc[c].length);
+  return {moves,used,counts,stuck:Math.max(...counts)-Math.min(...counts)>1};
+}
+function cyclesUneven(){const isAct=id=>{const p=staffById(id);return !!p&&p.active!==false};const n=[1,2,3].filter(c=>(S.cycles['c'+c]||[]).length).map(c=>S.cycles['c'+c].filter(isAct).length);return n.length>1&&Math.max(...n)-Math.min(...n)>1}
+function addPersonRows(c){
+  const q=normTxt(($('#cycQ')||{}).value||''), done=reviewedSet(), inAny=new Set([...S.cycles.c1,...S.cycles.c2,...S.cycles.c3]);
+  const act=S.staff.filter(p=>p.active!==false&&(!q||normTxt(p.name).includes(q)));
+  const free=act.filter(p=>!inAny.has(p.id));
+  const other=act.filter(p=>!done.has(p.id)&&[1,2,3].some(k=>k!==+c&&(S.cycles['c'+k]||[]).includes(p.id)));
+  const row=(p,btn)=>`<div class="prow"><span class="pn">${avatar(p)}<span>${esc(p.name)}</span></span><span class="pa">${btn}</span></div>`;
+  return `${free.length?`<div class="addgrp">Not in any cycle this month</div>${free.map(p=>row(p,`<button class="btn sm primary" data-act="doAddToCycle" data-id="${p.id}" data-c="${c}">Add</button>`)).join('')}`:''}
+    ${other.length?`<div class="addgrp">Waiting in another cycle</div>${other.map(p=>{const k=[1,2,3].find(k=>(S.cycles['c'+k]||[]).includes(p.id));return row(p,`<span class="note">Cycle ${k}</span><button class="btn sm" data-act="doAddToCycle" data-id="${p.id}" data-c="${c}" data-from="${k}">Move here</button>`)}).join('')}`:''}
+    ${!free.length&&!other.length?`<p class="note" style="margin-top:10px">${q?'No one matches that name.':'Everyone active is already in this cycle or has been reviewed.'}</p>`:''}`;
+}
 function pickCount(remaining,cycle){const left=Math.max(1,4-cycle);return Math.min(remaining,Math.ceil(remaining/left))}
 function shuffle(arr){const a=arr.slice();for(let i=a.length-1;i>0;i--){const r=new Uint32Array(1);crypto.getRandomValues(r);const j=r[0]%(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
 
@@ -863,7 +898,7 @@ async function loadAudits(){
     const res=await Promise.all(need.map(m=>Store.list('audits','month',m)));
     need.forEach((m,i)=>S.auditsAll[m]=res[i]);
     const cyc=await Store.get('cycles',S.month).catch(()=>null);
-    S.cycles={c1:(cyc&&cyc.c1)||[],c2:(cyc&&cyc.c2)||[],c3:(cyc&&cyc.c3)||[]};
+    S.cycles={c1:(cyc&&cyc.c1)||[],c2:(cyc&&cyc.c2)||[],c3:(cyc&&cyc.c3)||[],added:(cyc&&cyc.added)||[]};
   }else{
     for(const m of months)S.auditsAll[m]=S.auditsAll[m]||[];
     S.cycles=S.memCycles[S.month]||(S.memCycles[S.month]={c1:[],c2:[],c3:[]});
@@ -1498,7 +1533,8 @@ function vAudits(){
     return `<div class="card cycle ${cur===c?'now':''}">
       <div class="meta"><div><h2>Cycle ${c}</h2><span class="when">${cycleRange(S.month,c)}</span></div>
         ${ids.length?`<div class="ring" style="--p:${pct(reviewed,ids.length)}"><b class="num">${reviewed}/${ids.length}</b></div>`:raw.length?'':(cur>c?'<span class="chip bad">Missed</span>':'<span class="chip mute">Not picked</span>')}</div>
-      ${ids.length?`<div class="plist">${ids.map(id=>{const p=staffById(id);const a=auditBy[id];return `<div class="prow"><span class="pn">${avatar(p)}<span class="pwho"><span>${esc(p.name)}${p.active===false?' <span class="chip mute">Inactive</span>':''}</span>${a&&(a.evaluator||a.date)?`<small>by ${esc(a.evaluator||'—')}${a.date?' · '+fmtDate(a.date):''}</small>`:''}</span></span><span class="pa">${a?`${auditChip(a)}<button class="btn sm" data-act="audit" data-id="${id}" data-c="${c}">Edit</button>`:`<button class="btn sm" data-act="swap" data-id="${id}" data-c="${c}" title="Swap for someone not yet picked (on leave etc.)">Swap</button><button class="btn sm primary" data-act="audit" data-id="${id}" data-c="${c}">Review</button>`}</span></div>`}).join('')}</div>
+      ${ids.length?`<div class="plist">${ids.map(id=>{const p=staffById(id);const a=auditBy[id];return `<div class="prow"><span class="pn">${avatar(p)}<span class="pwho"><span>${esc(p.name)}${p.active===false?' <span class="chip mute">Inactive</span>':''}</span>${a&&(a.evaluator||a.date)?`<small>by ${esc(a.evaluator||'—')}${a.date?' · '+fmtDate(a.date):''}</small>`:''}</span></span><span class="pa">${a?`${auditChip(a)}<button class="btn sm" data-act="audit" data-id="${id}" data-c="${c}">Edit</button>`:`<button class="btn sm" data-act="swap" data-id="${id}" data-c="${c}" title="Swap for someone not yet picked (on leave etc.)">Swap</button><button class="btn sm primary" data-act="audit" data-id="${id}" data-c="${c}">Review</button>${(S.cycles.added||[]).includes(id)?`<button class="btn sm" data-act="removeFromCycle" data-id="${id}" data-c="${c}" title="Added by hand. Take out of this cycle" aria-label="Remove from cycle">✕</button>`:''}`}</span></div>`}).join('')}</div>
+        ${view!=='inactive'?`<button class="btn sm" data-act="addToCycle" data-c="${c}" style="justify-self:start">${IC.plus}Add person</button>`:''}
         ${rawReviewed===0&&view!=='inactive'?`<button class="btn sm" data-act="repick" data-c="${c}" style="justify-self:start">${IC.shuffle}Clear and pick again</button>`:''}`
       :raw.length?`<p class="note">No ${view==='inactive'?'inactive':'active'} people in this cycle.</p>`:view==='inactive'?`<p class="note">Not picked yet. Picking is done in the Active view.</p>`
       :`<p class="note">${remaining.length?`${n} of the ${remaining.length} people not yet reviewed this month will be picked at random.`:'Everyone has been picked this month.'}</p>
@@ -1517,7 +1553,7 @@ function vAudits(){
     <div class="tile"><span class="lbl"><i style="background:var(--gold)"></i>Waiting for review</span><span class="val num">${waiting}</span><span class="sub">Picked, not scored yet</span></div>
     <div class="tile"><span class="lbl"><i style="background:var(--line)"></i>Not picked yet</span><span class="val num">${notPicked}</span><span class="sub">${view==='inactive'?'Not in any cycle':'Left for later cycles'}</span></div>
   </section>
-  <div class="toolbar" style="justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap"><span class="note" style="font-weight:700">Show</span><div class="seg" role="group" aria-label="Show people">${[['active','Active'],['inactive','Inactive'],['all','Everyone']].map(([v,t])=>`<button type="button" data-act="auditView" data-v="${v}" aria-pressed="${view===v}">${t}</button>`).join('')}</div><span class="note" style="font-weight:700;margin-left:8px">Sort reviewed people</span><div class="seg" role="group" aria-label="Sort reviewed people">${[['picked','Order picked'],['high','Score: high → low'],['low','Score: low → high']].map(([v,t])=>`<button type="button" data-act="auditSort" data-v="${v}" aria-pressed="${sortMode===v}">${t}</button>`).join('')}</div></div>
+  <div class="toolbar" style="justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap"><button class="btn sm" data-act="balance" title="Even out the number of people in each cycle">⚖ Balance cycles${cyclesUneven()?' <i class="pend" title="Cycles are uneven"></i>':''}</button><span class="note" style="font-weight:700">Show</span><div class="seg" role="group" aria-label="Show people">${[['active','Active'],['inactive','Inactive'],['all','Everyone']].map(([v,t])=>`<button type="button" data-act="auditView" data-v="${v}" aria-pressed="${view===v}">${t}</button>`).join('')}</div><span class="note" style="font-weight:700;margin-left:8px">Sort reviewed people</span><div class="seg" role="group" aria-label="Sort reviewed people">${[['picked','Order picked'],['high','Score: high → low'],['low','Score: low → high']].map(([v,t])=>`<button type="button" data-act="auditSort" data-v="${v}" aria-pressed="${sortMode===v}">${t}</button>`).join('')}</div></div>
   <section class="grid g-3">${cards}</section>
   ${S.audits.length?`<section class="card"><div class="card-h"><div><h2>Reviews by reviewer</h2><p>Who reviewed how many people in ${monthLabel(S.month)}. Click a name to see only their reviews below.</p></div></div><div class="seg" role="group" aria-label="Filter reviews by reviewer"><button type="button" data-act="revFilter" data-v="${esc(rf)}" aria-pressed="${!rf}" ${rf?'':'disabled'}>Everyone · ${S.audits.length}</button>${Object.entries(revCount).sort((x,y)=>y[1]-x[1]).map(([k,v])=>`<button type="button" data-act="revFilter" data-v="${esc(k)}" aria-pressed="${rf===k}">${esc(k)} · ${v}</button>`).join('')}</div></section>`:''}
   ${recent.length?`<section class="card"><div class="card-h"><div><h2>${rf?'Reviews by '+esc(rf)+(sm==='high'?' · highest score first':sm==='low'?' · lowest score first':''):sm==='high'?'Reviews · highest score first':sm==='low'?'Reviews · lowest score first':'Latest reviews'}</h2><p>Click a name to see their full breakdown</p></div></div><div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Person</th><th>Cycle</th><th>Reviewer</th><th class="r">Chats</th><th class="r">Score</th><th>Coaching note</th><th></th></tr></thead><tbody>
@@ -1555,10 +1591,10 @@ function vTeam(){
 
 /* ---------- settings ---------- */
 function vSetup(){
-  const s=S.settings,w=s.weights;
+  const s=S.settings,w=s.weights; S.revDirty=false;
   const wrow=(k,t,d)=>`<label class="f">${t}<input type="number" min="0" max="100" step="5" data-w="${k}" value="${+w[k]||0}"><span class="hint">${d}</span></label>`;
   return `${header('Settings','Reviewers, lead platforms, languages, branches, markets and how the score is worked out.','','none')}
-  <section class="card"><div class="card-h"><div><h2>WhatsApp reviewers</h2><p>People who can review chats. The ★ default is pre-selected in the review form.</p></div><button class="btn sm" data-act="addRev">${IC.plus}Add reviewer</button></div>
+  <section class="card"><div class="card-h"><div><h2>WhatsApp reviewers <span class="chip warn" id="revDirty" style="display:none">Unsaved changes</span></h2><p>People who can review chats. The ★ default is pre-selected in the review form.</p></div><div class="toolbar" style="gap:8px"><button class="btn sm" data-act="addRev">${IC.plus}Add reviewer</button><button class="btn sm primary" data-act="saveRev">Save reviewers</button></div></div>
     <div class="grid" style="gap:8px" id="revList">${reviewersOf().map(revRow).join('')}</div></section>
   <section class="card"><div class="card-h"><div><h2>Lead platforms</h2><p>Where leads come from. The group decides the summary on the dashboard (Paid ads, Website, Referral, Management…).</p></div><button class="btn sm" data-act="addPlat">${IC.plus}Add platform</button></div>
     <div class="grid" style="gap:8px" id="platList">${s.platforms.map((p,i)=>platRow(p,i)).join('')}</div></section>
@@ -1894,9 +1930,41 @@ async function act(name,el){
     case 'noContacts': {const on=el.getAttribute('aria-pressed')!=='true'; el.setAttribute('aria-pressed',String(on)); $('#aCrit').classList.toggle('off',on); updAuditScore(); break}
     case 'auditView': try{localStorage.setItem('milife-audit-view',el.dataset.v)}catch(e){} render(); break;
     case 'revFilter': S.revF=S.revF===el.dataset.v?'':el.dataset.v; render(); break;
-    case 'addRev': {const l=readRevRows();l.push('');$('#revList').innerHTML=l.map(revRow).join('');const i=document.querySelector(`[data-rev="${l.length-1}"]`);i&&i.focus();break}
-    case 'delRev': {const l=readRevRows(),i=+el.dataset.i; if(l.filter((v,k)=>k!==i&&v.trim()).length<1){toast('Keep at least one reviewer');break} l.splice(i,1); $('#revList').innerHTML=l.map(revRow).join(''); break}
-    case 'revDefault': {const l=readRevRows(),i=+el.dataset.i; if(!l[i].trim()){toast('Type a name first');break} l.unshift(l.splice(i,1)[0]); $('#revList').innerHTML=l.map(revRow).join(''); break}
+    case 'addRev': {markRevDirty(true);const l=readRevRows();l.push('');$('#revList').innerHTML=l.map(revRow).join('');const i=document.querySelector(`[data-rev="${l.length-1}"]`);i&&i.focus();break}
+    case 'delRev': {const l=readRevRows(),i=+el.dataset.i; if(l.filter((v,k)=>k!==i&&v.trim()).length<1){toast('Keep at least one reviewer');break} l.splice(i,1); $('#revList').innerHTML=l.map(revRow).join(''); markRevDirty(true); break}
+    case 'revDefault': {const l=readRevRows(),i=+el.dataset.i; if(!l[i].trim()){toast('Type a name first');break} l.unshift(l.splice(i,1)[0]); $('#revList').innerHTML=l.map(revRow).join(''); markRevDirty(true); break}
+    case 'saveRev': {
+      const rv=readReviewers(); if(!rv.length){toast('Add at least one reviewer');break}
+      const prev=S.settings.reviewers; S.settings.reviewers=rv;
+      if(Store.mode==='db'&&!await save('config','main',S.settings)){S.settings.reviewers=prev;break}
+      $('#revList').innerHTML=rv.map(revRow).join(''); markRevDirty(false); $('#revName').textContent=rv[0];
+      toast('Reviewers saved'); const to=el.dataset.to; if(to){closeModal();location.hash=to} break}
+    case 'revDiscard': {markRevDirty(false); closeModal(); location.hash=el.dataset.to; break}
+    case 'addToCycle': openModal(`<div class="modal-h"><div><h2>Add someone to Cycle ${c}</h2><p>Pick a person to review in this cycle. People already reviewed this month are not shown.</p></div>${closeBtn}</div>
+      <input type="search" id="cycQ" data-c="${c}" placeholder="Search a name…" aria-label="Search staff" style="width:100%">
+      <div class="addlist" id="cycList">${addPersonRows(c)}</div>`); break;
+    case 'doAddToCycle': {
+      const p=staffById(id), from=+el.dataset.from||0;
+      if(from)S.cycles['c'+from]=S.cycles['c'+from].filter(x=>x!==id);
+      if(!S.cycles['c'+c].includes(id))S.cycles['c'+c]=S.cycles['c'+c].concat(id);
+      S.cycles.added=(S.cycles.added||[]).filter(x=>x!==id).concat(id);
+      await saveCycles(); closeModal(); toast(from?`${p.name} moved from cycle ${from} to cycle ${c}`:`${p.name} added to cycle ${c}`); render(); break}
+    case 'removeFromCycle': {
+      const p=staffById(id); S.cycles['c'+c]=S.cycles['c'+c].filter(x=>x!==id); S.cycles.added=(S.cycles.added||[]).filter(x=>x!==id);
+      await saveCycles(); toast(`${p.name} removed from cycle ${c}`); render(); break}
+    case 'balance': {
+      const bp=balancePlan();
+      if(bp.used.length<2){toast('Pick at least two cycles first');break}
+      if(!bp.moves.length){toast(bp.stuck?'Can\'t balance: everyone in the bigger cycle has already been reviewed':`Cycles are already balanced (${bp.counts.join(' / ')})`);break}
+      S.balanceMoves=bp.moves;
+      openModal(`<div class="modal-h"><div><h2>Balance cycles</h2><p>These people have not been reviewed yet. Moving them makes the cycles ${bp.counts.join(' / ')}.</p></div>${closeBtn}</div>
+        <div class="plist">${bp.moves.map(m=>{const p=staffById(m.id);return `<div class="prow"><span class="pn">${avatar(p)}<span>${esc(p.name)}</span></span><span class="pa"><span class="note">Cycle ${m.from} → Cycle ${m.to}</span></span></div>`}).join('')}</div>
+        ${bp.stuck?'<p class="note" style="margin-top:8px">One cycle stays bigger because its other people are already reviewed.</p>':''}
+        <div class="toolbar" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="doBalance">Move ${bp.moves.length} ${bp.moves.length===1?'person':'people'}</button></div>`); break}
+    case 'doBalance': {
+      const mv=S.balanceMoves||[]; for(const m of mv){S.cycles['c'+m.from]=S.cycles['c'+m.from].filter(x=>x!==m.id); if(!S.cycles['c'+m.to].includes(m.id))S.cycles['c'+m.to]=S.cycles['c'+m.to].concat(m.id)}
+      S.balanceMoves=null; await saveCycles(); closeModal();
+      toast(mv.map(m=>`${staffById(m.id).name}: cycle ${m.from} → ${m.to}`).join(' · ')); render(); break}
     case 'clearRates': document.querySelectorAll('.rate button[aria-pressed="true"]').forEach(b=>b.setAttribute('aria-pressed','false')); updAuditScore(); break;
     case 'askDelAudit': $('#delZone').innerHTML=`<div class="banner offline"><span class="sp">Delete ${esc(staffById(id).name)}'s review for this month? They stay in cycle ${c} and can be reviewed again.</span><button class="btn sm danger solid" data-act="doDelAudit" data-id="${id}" data-c="${c}">Delete review</button></div>`; $('#delZone').scrollIntoView({block:'nearest'}); break;
     case 'doDelAudit': {
@@ -1928,7 +1996,7 @@ async function act(name,el){
       s.currency=$('#sCur').value;
       for(const [k,idq] of [['channels','#sCh'],['languages','#sLang'],['regions','#sReg'],['creatives','#sCre'],['branches','#sBr']]){const v=list($(idq).value); if(v.length)s[k]=v}
       s.confirmWords=$('#sConf').value;
-      if(Store.mode==='db'&&!await save('config','main',s))break; toast('Settings saved'); render(); break}
+      if(Store.mode==='db'&&!await save('config','main',s))break; S.revDirty=false; toast('Settings saved'); render(); break}
     case 'resetSettings': {S.settings=JSON.parse(JSON.stringify(DEFAULT_SETTINGS));render();toast('Defaults restored. Press Save to keep them.');break}
     case 'askClearSample': $('#sampleZone').innerHTML=`<div class="banner offline"><span class="sp">Remove every sample lead and review?</span><button class="btn sm danger solid" data-act="clearSample">Yes, remove</button></div>`; break;
     case 'clearSample': {
@@ -1965,7 +2033,9 @@ async function updateLeadStatus(sel){
 
 /* ================= events ================= */
 document.addEventListener('click',e=>{
-  const go=e.target.closest('[data-go]'); if(go){e.preventDefault();location.hash=go.dataset.go;return}
+  const go=e.target.closest('[data-go]'); if(go){e.preventDefault();
+    if(S.view==='setup'&&S.revDirty&&go.dataset.go!=='setup'){const to=esc(go.dataset.go);openModal(`<div class="modal-h"><div><h2>Unsaved reviewer changes</h2><p>You changed the WhatsApp reviewers but didn't save. Leave without saving?</p></div>${closeBtn}</div><div class="toolbar" style="justify-content:flex-end"><button class="btn" data-act="revDiscard" data-to="${to}">Discard</button><button class="btn primary" data-act="saveRev" data-to="${to}">Save and continue</button></div>`);return}
+    location.hash=go.dataset.go;return}
   const a=e.target.closest('[data-act]'); if(a&&a.tagName!=='SELECT'){e.preventDefault();act(a.dataset.act,a);return}
   const row=e.target.closest('tr[data-person]');
   if(row&&!e.target.closest('button,a,input,select,textarea,label')&&!String(getSelection()).trim())personModal(row.dataset.person);
@@ -1985,7 +2055,10 @@ document.addEventListener('change',e=>{
   if(t.id==='boardBranch'){S.boardBranch=t.value;render()}
 });
 let typeT;
+window.addEventListener('beforeunload',e=>{if(S.view==='setup'&&S.revDirty){e.preventDefault();e.returnValue=''}});
 document.addEventListener('input',e=>{
+  if(e.target.dataset&&e.target.dataset.rev!==undefined){markRevDirty(true);return}
+  if(e.target.id==='cycQ'){$('#cycList').innerHTML=addPersonRows(e.target.dataset.c);return}
   const t=e.target; if(t.id!=='lq'&&t.id!=='tq'&&t.id!=='campQ')return;
   clearTimeout(typeT); typeT=setTimeout(()=>{
     if(t.id==='lq'){S.leadF.q=t.value;S.leadF.page=0}else if(t.id==='campQ')S.campQ=t.value;else S.teamF.q=t.value;
