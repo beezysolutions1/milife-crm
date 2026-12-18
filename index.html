@@ -681,6 +681,8 @@ function reviewStatsHTML(id,cycle){
 }
 /* WhatsApp chat counts typed by the reviewer (empty = not counted). */
 const numOrNull=v=>v===''||v==null?null:Math.max(0,+v||0);
+/* Sum of one typed WhatsApp count over reviews; null when nobody filled it in. */
+function waTot(list,k){const v=list.filter(a=>a[k]!=null&&a[k]!==''&&!(k==='chats'&&!a[k]));return v.length?v.reduce((t,a)=>t+(+a[k]||0),0):null}
 function chatSplit(a){return [a.chatsLeads,a.chatsFu,a.chatsConf,a.chatsRej].some(v=>v!=null&&v!=='')}
 function chatLine(a){const v=x=>x==null||x===''?'–':x;return `${a.chatsLeads!=null&&a.chatsLeads!==''?a.chatsLeads+' leads · ':''}${a.chats||0} chats · ${v(a.chatsFu)} follow-up · ${v(a.chatsConf)} confirmed · ${v(a.chatsRej)} rejected`}
 function updChatWarn(){const w=$('#aChatWarn');if(!w)return;const L=$('#aCLeads').value,n=+$('#aChats').value||0,sum=['#aCFu','#aCConf','#aCRej'].reduce((t,k)=>t+(+$(k).value||0),0),msg=[];
@@ -1052,6 +1054,10 @@ function vDashboard(){
     ${hl('Most confirmations',most&&most.c?most:null,most?`${most.c} patients confirmed`:'')}
     ${hl('Best on WhatsApp',bestAudit,bestAudit?`Review score ${Math.round(bestAudit.audit)}/100`:'')}
   </section>
+  ${(()=>{const L=audits.filter(a=>a.chats||chatSplit(a)); if(!L.length)return '';const v=x=>x==null?'–':x;
+    const g=(k,lbl,note)=>`<div class="grp"><span>${lbl}</span><b class="num">${v(waTot(L,k))}</b><span class="note">${note}</span></div>`;
+    return `<section class="card"><div class="card-h"><div><h2>WhatsApp counts</h2><p>Counted by reviewers in each person's WhatsApp, ${esc(S.period.mode==='month'?'this month':periodLabel())} · from ${L.length} review${L.length===1?'':'s'}</p></div><button class="btn primary sm" data-go="audits">Open WhatsApp audits</button></div>
+    <div class="groups" style="margin:0">${g('chatsLeads','Total leads','In their WhatsApp')}${g('chats','Chats checked','Read by the reviewer')}${g('chatsFu','Follow-up','Of the chats checked')}${g('chatsConf','Confirmed','Of the chats checked')}${g('chatsRej','Rejected','Of the chats checked')}</div></section>`})()}
   ${(()=>{const bl=bestBy(leads,'lang'),bs=bestBy(leads,'src'),bc=bestBy(leads,'ch');const t=(k,g,d)=>`<div class="grp"><span>${k}</span><b>${g?esc(g.label):'–'}</b><span class="note">${g?fmtPct(g.rate*100,1)+' confirmed ('+g.c+' of '+g.n+')':'Not enough leads'}</span></div>`;
     return `<section class="card"><div class="card-h"><div><h2>Who is closing best</h2><p>Confirmation rate by language, platform and channel, ${esc(S.period.mode==='month'?'this month':periodLabel())}</p></div><button class="btn primary sm" data-go="closing">Open closing analysis</button></div><div class="groups" style="margin:0">${t('Best language',bl,'lang')}${t('Best platform',bs,'src')}${t('Best channel',bc,'ch')}</div></section>`})()}
   ${(()=>{const {rows}=campStats();if(!rows.length)return '';const sp=rows.reduce((a,r)=>a+r.spend,0),ld=rows.reduce((a,r)=>a+r.leads,0),cf=rows.reduce((a,r)=>a+r.conf,0);const bp=mkBest(mkGroup(rows,'src'));
@@ -1090,12 +1096,14 @@ function boardTable(board){
   const rows=boardRows(board);
   if(!rows.length)return '<div class="empty">No team members match this filter.</div>';
   const th=(k,t,r='')=>`<th class="sortable ${r}" data-act="sort" data-k="${k}" aria-sort="${S.boardSort.k===k?(S.boardSort.dir>0?'ascending':'descending'):'none'}">${t}${S.boardSort.k===k?(S.boardSort.dir>0?' ↑':' ↓'):''}</th>`;
-  return `<div class="tbl-wrap"><table><thead><tr><th>#</th>${th('name','Person')}<th>Languages</th>${th('n','Leads','r')}${th('c','Confirmed','r')}${th('rate','Conf. rate','r')}${th('audit','WhatsApp','r')}${th('score','Score','r')}<th>Grade</th></tr></thead><tbody>
+  return `<div class="tbl-wrap"><table><thead><tr><th>#</th>${th('name','Person')}<th>Languages</th>${th('n','Leads','r')}${th('c','Confirmed','r')}${th('rate','Conf. rate','r')}${th('audit','WhatsApp','r')}<th class="r" title="Counted in WhatsApp by the reviewer: follow-up / confirmed / rejected">WA F / C / R</th>${th('score','Score','r')}<th>Grade</th></tr></thead><tbody>
   ${rows.map(b=>`<tr class="rowlink" data-person="${b.p.id}"><td>${b.rank?`<span class="rank ${b.rank<=3?'r'+b.rank:''}">${b.rank}</span>`:'<span class="rank">–</span>'}</td>
     <td><div class="who-cell">${avatar(b.p)}<div><button class="namebtn" data-act="person" data-id="${b.p.id}">${esc(b.p.name)}</button><small>${esc(b.p.role)} · ${esc(b.p.branch)}${b.p.active===false?' · inactive':''}</small></div></div></td>
     <td>${langChips(b.p)}</td>
     <td class="r num">${b.n}</td><td class="r num"><b>${b.c}</b></td><td class="r num">${b.n?fmtPct(b.rate*100,1):'–'}</td>
     <td class="r num">${b.audit!=null?Math.round(b.audit):b.noContacts?'<span class="note">No contacts</span>':'<span class="note">Pending</span>'}</td>
+    <td class="r num">${(()=>{const L=(b.auditList||[]).filter(a=>chatSplit(a));if(!L.length)return '<span class="note">–</span>';const t=k=>waTot(L,k),v=x=>x==null?'–':x;
+      return `<span title="${esc(`${t('chatsLeads')!=null?t('chatsLeads')+' leads · ':''}${t('chats')||0} chats · ${v(t('chatsFu'))} follow-up · ${v(t('chatsConf'))} confirmed · ${v(t('chatsRej'))} rejected`)}">${v(t('chatsFu'))} / ${v(t('chatsConf'))} / ${v(t('chatsRej'))}</span>`})()}</td>
     <td class="r"><div class="scorebar"><b class="num">${b.score!=null?Math.round(b.score):'–'}</b>${stackBar([[b.score>=85?'var(--gold)':'var(--teal)',b.score||0]],100)}</div></td>
     <td><span class="chip ${b.grade.c}">${b.grade.t}</span>${b.provisional&&b.score!=null?' <span class="chip mute" title="WhatsApp review not done yet this month">Provisional</span>':''}</td></tr>`).join('')}
   </tbody></table></div>`;
