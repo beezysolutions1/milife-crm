@@ -290,6 +290,7 @@ label.f .hint{font-weight:500;color:var(--muted);font-size:12.5px}
 .tn{padding-left:8px!important;padding-right:8px!important}
 .lshead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 @media (max-width:640px){.lstats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.chatsplit{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .addgrp{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-top:12px}
 .prow .pwho small{font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bigscore{font-family:var(--font-display);font-weight:900;font-size:40px;line-height:1;color:var(--teal-ink)}
@@ -676,6 +677,11 @@ function reviewStatsHTML(id,cycle){
   const r=statsRange(), [f,t]=r==='month'?[S.month+'-01',S.month+'-'+String(daysIn(S.month)).padStart(2,'0')]:cycleDates(S.month,cycle);
   return `<div class="lshead"><b style="font-size:13px">Live lead status · ${r==='month'?monthLabel(S.month):'Cycle '+cycle+' ('+cycleRange(S.month,cycle)+')'}</b><div class="seg" role="group" aria-label="Period for lead numbers"><button type="button" data-act="aStatsRange" data-v="cycle" data-id="${id}" data-c="${cycle}" aria-pressed="${r==='cycle'}">This cycle</button><button type="button" data-act="aStatsRange" data-v="month" data-id="${id}" data-c="${cycle}" aria-pressed="${r==='month'}">Whole month</button></div></div>${statsBoxes(leadStats(id,f,t))}`;
 }
+/* WhatsApp chat counts typed by the reviewer (empty = not counted). */
+const numOrNull=v=>v===''||v==null?null:Math.max(0,+v||0);
+function chatSplit(a){return [a.chatsFu,a.chatsConf,a.chatsRej].some(v=>v!=null&&v!=='')}
+function chatLine(a){const v=x=>x==null||x===''?'–':x;return `${a.chats||0} chats · ${v(a.chatsFu)} follow-up · ${v(a.chatsConf)} confirmed · ${v(a.chatsRej)} rejected`}
+function updChatWarn(){const w=$('#aChatWarn');if(!w)return;const n=+$('#aChats').value||0,sum=['#aCFu','#aCConf','#aCRej'].reduce((t,k)=>t+(+$(k).value||0),0);w.style.display=sum>n?'':'none';w.textContent=`Follow-ups + confirmations + rejected (${sum}) is more than chats checked (${n}).`}
 function markRevDirty(on){S.revDirty=!!on;const t=document.getElementById('revDirty');if(t)t.style.display=on?'':'none'}
 /* Who is done this month (reviewed or "no contacts"). */
 function reviewedSet(){return new Set(S.audits.map(a=>a.staffId))}
@@ -1581,8 +1587,8 @@ function vAudits(){
   <div class="toolbar" style="justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap"><button class="btn sm" data-act="balance" title="Even out the number of people in each cycle">⚖ Balance cycles${cyclesUneven()?' <i class="pend" title="Cycles are uneven"></i>':''}</button><span class="note" style="font-weight:700">Show</span><div class="seg" role="group" aria-label="Show people">${[['active','Active'],['inactive','Inactive'],['all','Everyone']].map(([v,t])=>`<button type="button" data-act="auditView" data-v="${v}" aria-pressed="${view===v}">${t}</button>`).join('')}</div><span class="note" style="font-weight:700;margin-left:8px">Sort reviewed people</span><div class="seg" role="group" aria-label="Sort reviewed people">${[['picked','Order picked'],['high','Score: high → low'],['low','Score: low → high']].map(([v,t])=>`<button type="button" data-act="auditSort" data-v="${v}" aria-pressed="${sortMode===v}">${t}</button>`).join('')}</div></div>
   <section class="grid g-3">${cards}</section>
   ${S.audits.length?`<section class="card"><div class="card-h"><div><h2>Reviews by reviewer</h2><p>Who reviewed how many people in ${monthLabel(S.month)}. Click a name to see only their reviews below.</p></div></div><div class="seg" role="group" aria-label="Filter reviews by reviewer"><button type="button" data-act="revFilter" data-v="${esc(rf)}" aria-pressed="${!rf}" ${rf?'':'disabled'}>Everyone · ${S.audits.length}</button>${Object.entries(revCount).sort((x,y)=>y[1]-x[1]).map(([k,v])=>`<button type="button" data-act="revFilter" data-v="${esc(k)}" aria-pressed="${rf===k}">${esc(k)} · ${v}</button>`).join('')}</div></section>`:''}
-  ${recent.length?`<section class="card"><div class="card-h"><div><h2>${rf?'Reviews by '+esc(rf)+(sm==='high'?' · highest score first':sm==='low'?' · lowest score first':''):sm==='high'?'Reviews · highest score first':sm==='low'?'Reviews · lowest score first':'Latest reviews'}</h2><p>Click a name to see their full breakdown</p></div></div><div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Person</th><th>Cycle</th><th>Reviewer</th><th class="r">Chats</th><th class="r">Score</th><th>Coaching note</th><th></th></tr></thead><tbody>
-    ${recent.map(a=>{const p=staffById(a.staffId);return `<tr><td class="num">${fmtDate(a.date)}</td><td>${p?`<div class="who-cell">${avatar(p)}<button class="namebtn" data-act="person" data-id="${p.id}">${esc(p.name)}</button></div>`:'—'}</td><td>${a.cycle}</td><td>${esc(a.evaluator||'')}</td><td class="r num">${a.chats||''}</td><td class="r">${auditChip(a)}</td><td style="white-space:normal;min-width:240px" class="note">${esc(a.notes||'')}</td><td class="r">${p?`<button class="btn sm" data-act="audit" data-id="${p.id}" data-c="${a.cycle}">Edit</button>`:''}</td></tr>`}).join('')}
+  ${recent.length?`<section class="card"><div class="card-h"><div><h2>${rf?'Reviews by '+esc(rf)+(sm==='high'?' · highest score first':sm==='low'?' · lowest score first':''):sm==='high'?'Reviews · highest score first':sm==='low'?'Reviews · lowest score first':'Latest reviews'}</h2><p>Click a name to see their full breakdown</p></div></div><div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Person</th><th>Cycle</th><th>Reviewer</th><th class="r" title="Chats checked · follow-up / confirmed / rejected">Chats · F / C / R</th><th class="r">Score</th><th>Coaching note</th><th></th></tr></thead><tbody>
+    ${recent.map(a=>{const p=staffById(a.staffId);return `<tr><td class="num">${fmtDate(a.date)}</td><td>${p?`<div class="who-cell">${avatar(p)}<button class="namebtn" data-act="person" data-id="${p.id}">${esc(p.name)}</button></div>`:'—'}</td><td>${a.cycle}</td><td>${esc(a.evaluator||'')}</td><td class="r num" title="${esc(chatLine(a))}">${a.chats||''}${chatSplit(a)?` · ${a.chatsFu??'–'} / ${a.chatsConf??'–'} / ${a.chatsRej??'–'}`:''}</td><td class="r">${auditChip(a)}</td><td style="white-space:normal;min-width:240px" class="note">${esc(a.notes||'')}</td><td class="r">${p?`<button class="btn sm" data-act="audit" data-id="${p.id}" data-c="${a.cycle}">Edit</button>`:''}</td></tr>`}).join('')}
   </tbody></table></div></section>`:''}
   <section class="card"><div class="card-h"><div><h2>What gets checked</h2><p>Each point is rated 1 to 5. Six points add up to a score out of 100.</p></div></div>
     <div class="grid g-3">${CRITERIA.map((c,i)=>`<div class="prow" style="display:block;padding:12px 14px"><b><span class="muted num">${i+1}.</span> ${c.t}</b><div class="note">${c.d}</div></div>`).join('')}</div></section>`;
@@ -1672,7 +1678,7 @@ function personModal(id){
    <div class="grid g-2"><div><h3 style="margin-bottom:10px">Score breakdown</h3>${bars(Object.entries(b.parts).map(([k,v])=>[LBL[k],Math.round(v)]),0)}</div>
    <div><h3 style="margin-bottom:10px">Leads by platform</h3>${bars(Object.entries(b.src).sort((x,y)=>y[1]-x[1]),b.n)}</div></div>
    <p class="note">${Object.entries(b.lang).map(([k,v])=>esc(k)+' '+v).join(' · ')}${b.n?' — ':''}${Object.entries(b.st).map(([k,v])=>k+' '+v).join(' · ')}</p>`:'<p class="note">No data this month.</p>'}
-   ${a.map(x=>`<div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3>WhatsApp review · ${x.month?MONTHS[+x.month.slice(5)-1]+' ':''}cycle ${x.cycle}${x.evaluator?' · '+esc(x.evaluator):''}${x.date?' · '+fmtDate(x.date):''}</h3>${!x.month||x.month===S.month?`<button class="btn sm" data-act="audit" data-id="${p.id}" data-c="${x.cycle}">Edit review</button>`:''}</div>${x.noContacts?'<p style="margin-top:8px"><span class="chip mute">No contacts allotted</span> <span class="note">Not scored. Left out of the monthly score.</span></p>':`<div class="plist" style="margin-top:8px">${CRITERIA.map(c=>`<div class="prow"><span>${c.t}</span><b class="num">${(x.scores||{})[c.k]||'–'}/5</b></div>`).join('')}</div>`}${x.stats&&x.stats.cycle?`<p class="note" style="margin-top:8px"><b>At review</b> · cycle ${x.cycle}: ${statsLine(x.stats.cycle)}${x.stats.month?` <br>Whole month then: ${statsLine(x.stats.month)}`:''}</p>`:''}${x.notes?`<p class="note" style="margin-top:8px">${esc(x.notes)}</p>`:''}</div>`).join('')}
+   ${a.map(x=>`<div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3>WhatsApp review · ${x.month?MONTHS[+x.month.slice(5)-1]+' ':''}cycle ${x.cycle}${x.evaluator?' · '+esc(x.evaluator):''}${x.date?' · '+fmtDate(x.date):''}</h3>${!x.month||x.month===S.month?`<button class="btn sm" data-act="audit" data-id="${p.id}" data-c="${x.cycle}">Edit review</button>`:''}</div>${x.noContacts?'<p style="margin-top:8px"><span class="chip mute">No contacts allotted</span> <span class="note">Not scored. Left out of the monthly score.</span></p>':`<div class="plist" style="margin-top:8px">${CRITERIA.map(c=>`<div class="prow"><span>${c.t}</span><b class="num">${(x.scores||{})[c.k]||'–'}/5</b></div>`).join('')}</div>`}${(x.chats||chatSplit(x))?`<p class="note" style="margin-top:8px"><b>Counted in WhatsApp</b> · ${chatLine(x)}</p>`:''}${x.stats&&x.stats.cycle?`<p class="note" style="margin-top:8px"><b>At review</b> · cycle ${x.cycle}: ${statsLine(x.stats.cycle)}${x.stats.month?` <br>Whole month then: ${statsLine(x.stats.month)}`:''}</p>`:''}${x.notes?`<p class="note" style="margin-top:8px">${esc(x.notes)}</p>`:''}</div>`).join('')}
    <div class="modal-f"><button class="btn" data-act="editPerson" data-id="${p.id}">Edit details</button><button class="btn primary" data-act="close">Done</button></div>`);
 }
 
@@ -1812,13 +1818,18 @@ function auditForm(id,cycle){
   <button type="button" class="btn sm" data-act="clearRates" style="justify-self:start;margin-top:-4px">Clear all ratings</button>
   <div class="form">
     <label class="f">Reviewed by<select id="aEval">${revs.map(r=>`<option ${r===cur?'selected':''}>${esc(r)}</option>`).join('')}<option value="__custom" ${cur==='__custom'?'selected':''}>✏️ Type a name…</option></select><input type="text" id="aEvalTxt" placeholder="Type the reviewer's name" value="${typed?esc(ex.evaluator):''}" style="${cur==='__custom'?'':'display:none'}"></label>
-    <label class="f">Chats checked<input type="number" min="0" id="aChats" value="${esc(ex.chats||'')}"></label>
+    <label class="f">Chats checked<input type="number" min="0" id="aChats" value="${esc(ex.chats||'')}" placeholder="Total"></label>
     <label class="f">Date<input type="date" id="aDate" value="${esc(ex.date||todayStr())}"></label>
+    <div class="full"><div class="chatsplit">
+      <label class="f">Follow-ups<input type="number" min="0" id="aCFu" value="${esc(ex.chatsFu??'')}" placeholder="Of the chats checked"></label>
+      <label class="f">Confirmations<input type="number" min="0" id="aCConf" value="${esc(ex.chatsConf??'')}" placeholder="Of the chats checked"></label>
+      <label class="f">Rejected<input type="number" min="0" id="aCRej" value="${esc(ex.chatsRej??'')}" placeholder="Of the chats checked"></label>
+    </div><p class="note" id="aChatWarn" style="display:none;color:var(--warn);font-weight:700;margin-top:6px"></p></div>
     <label class="f full">Coaching note<textarea id="aNotes" style="min-height:80px;font-family:var(--font-body);font-size:15px" placeholder="What to keep doing, what to fix">${esc(ex.notes||'')}</textarea></label>
   </div>
   ${saved?'<div id="delZone"></div>':''}
   <div class="modal-f"><span style="margin-right:auto;display:flex;align-items:baseline;gap:6px" class="note"><span class="bigscore num" id="aScore">–</span><span id="aOf">/100</span> <span id="aLeft"></span></span>${saved?`<button class="btn danger" data-act="askDelAudit" data-id="${id}" data-c="${cycle}">${IC.trash}Delete review</button>`:''}<button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="saveAudit" data-id="${id}" data-c="${cycle}">Save review</button></div>`);
-  updAuditScore();
+  updAuditScore(); updChatWarn();
 }
 function lastEvaluator(){try{return localStorage.getItem('milife-evaluator')||''}catch(e){return ''}}
 function readRates(){const sc={};document.querySelectorAll('.rate button[aria-pressed="true"]').forEach(b=>sc[b.dataset.k]=+b.dataset.v);return sc}
@@ -1883,7 +1894,7 @@ async function act(name,el){
     case 'sort': {const k=el.dataset.k; S.boardSort=S.boardSort.k===k?{k,dir:-S.boardSort.dir}:{k,dir:k==='name'?1:-1}; render(); break}
     case 'exportBoard': {
       const board=boardRows(computeBoard(S.staff,leadsOfMonth(),auditsInRange(),S.settings));
-      const lines=[['Rank','Name','Languages','Branch','Leads','Confirmed','Confirmation rate %','WhatsApp review','Score','Grade']].concat(board.map(b=>[b.rank||'',b.p.name,langsOf(b.p).join(' + '),b.p.branch,b.n,b.c,b.n?(b.rate*100).toFixed(1):'',b.audit!=null?Math.round(b.audit):b.noContacts?'No contacts allotted':'',b.score!=null?Math.round(b.score):'',b.grade.t]));
+      const lines=[['Rank','Name','Languages','Branch','Leads','Confirmed','Confirmation rate %','WhatsApp review','Chats checked','WhatsApp follow-ups','WhatsApp confirmations','WhatsApp rejected','Score','Grade']].concat(board.map(b=>{const L=b.auditList||[],sm=k=>L.some(a=>a[k]!=null&&a[k]!=='')?L.reduce((t,a)=>t+(+a[k]||0),0):'';return [b.rank||'',b.p.name,langsOf(b.p).join(' + '),b.p.branch,b.n,b.c,b.n?(b.rate*100).toFixed(1):'',b.audit!=null?Math.round(b.audit):b.noContacts?'No contacts allotted':'',sm('chats'),sm('chatsFu'),sm('chatsConf'),sm('chatsRej'),b.score!=null?Math.round(b.score):'',b.grade.t]}));
       await offerFile(`milife-leaderboard-${S.month}.csv`,lines.map(r=>r.map(v=>/[",\n]/.test(String(v))?`"${String(v).replace(/"/g,'""')}"`:v).join(',')).join('\n')); break}
     case 'import': importModal(); break;
     case 'impRead': impRead(); break;
@@ -2012,7 +2023,7 @@ async function act(name,el){
       if(!evaluator){toast("Type the reviewer's name");$('#aEvalTxt').focus();break}
       const total=Object.values(sc).reduce((a,b)=>a+b,0);
       const [cf,ct]=cycleDates(S.month,c), stats={cycle:leadStats(id,cf,ct),month:leadStats(id,S.month+'-01',S.month+'-'+String(daysIn(S.month)).padStart(2,'0'))};
-      const a={month:S.month,cycle:c,staffId:id,scores:sc,pct:noC?null:total/30*100,noContacts:noC,stats,chats:+$('#aChats').value||0,evaluator,date:$('#aDate').value,notes:$('#aNotes').value.trim(),at:new Date().toISOString()};
+      const a={month:S.month,cycle:c,staffId:id,scores:sc,pct:noC?null:total/30*100,noContacts:noC,stats,chats:+$('#aChats').value||0,chatsFu:numOrNull($('#aCFu').value),chatsConf:numOrNull($('#aCConf').value),chatsRej:numOrNull($('#aCRej').value),evaluator,date:$('#aDate').value,notes:$('#aNotes').value.trim(),at:new Date().toISOString()};
       try{localStorage.setItem('milife-evaluator',a.evaluator)}catch(e){}
       const docId=`${S.month}_${id}`;
       if(Store.mode==='db'&&!await save('audits',docId,a))break;
@@ -2092,6 +2103,7 @@ let typeT;
 window.addEventListener('beforeunload',e=>{if(S.view==='setup'&&S.revDirty){e.preventDefault();e.returnValue=''}});
 document.addEventListener('input',e=>{
   if(e.target.dataset&&e.target.dataset.rev!==undefined){markRevDirty(true);return}
+  if(['aChats','aCFu','aCConf','aCRej'].includes(e.target.id)){updChatWarn();return}
   if(e.target.id==='cycQ'){$('#cycList').innerHTML=addPersonRows(e.target.dataset.c);return}
   const t=e.target; if(t.id!=='lq'&&t.id!=='tq'&&t.id!=='campQ')return;
   clearTimeout(typeT); typeT=setTimeout(()=>{
